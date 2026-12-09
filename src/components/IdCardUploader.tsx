@@ -268,25 +268,22 @@ export default function IdCardUploader({
       />
 
       {!scanning && !scanned && (
-        <>
-          <PhotoGuideInfographic />
-          <button
-            type="button"
-            className={styles.dropzone}
-            onClick={() => fileInputRef.current?.click()}
-            disabled={disabled}
-          >
-            <div className={styles.dropzoneIcon}>
-              <CardIcon />
-            </div>
-            <div className={styles.dropzoneTitle}>
-              Upload your {university.name} ID Card
-            </div>
-            <p className={styles.dropzoneHint}>
-              Take a straight-on photo of your physical ID card in bright, even lighting.
-            </p>
-          </button>
-        </>
+        <button
+          type="button"
+          className={styles.dropzone}
+          onClick={() => fileInputRef.current?.click()}
+          disabled={disabled}
+        >
+          <div className={styles.dropzoneIcon}>
+            <CardIcon />
+          </div>
+          <div className={styles.dropzoneTitle}>
+            Upload your {university.name} ID Card
+          </div>
+          <p className={styles.dropzoneHint}>
+            Take a straight-on photo of your physical ID card in bright, even lighting.
+          </p>
+        </button>
       )}
 
       {scanning && (
@@ -321,7 +318,7 @@ export default function IdCardUploader({
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
               >
-                ↺ Retake / Change Photo
+                ↺ Retake
               </button>
             </div>
           </div>
@@ -336,6 +333,7 @@ export default function IdCardUploader({
                 Automated scan couldn&apos;t verify this ID card. You can retake a clearer
                 photo or submit it for review by our team.
               </div>
+              <PhotoGuideInfographic />
               <div className={styles.tipsBox}>
                 <div className={styles.tipsHeading}>Tips for a clearer scan</div>
                 <ul className={styles.tipsList}>
