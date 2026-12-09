@@ -29,6 +29,20 @@ export async function POST(request: NextRequest) {
     // Use admin client for database writes to bypass RLS since users cannot direct write wallets/ledger
     const supabase = createAdminClient();
 
+    // Enforce active university verification before creating payment order
+    const { data: userRec } = await supabase
+      .from("users")
+      .select("is_university_verified, is_suspended")
+      .eq("id", userId)
+      .single();
+
+    if (userRec?.is_suspended || !userRec?.is_university_verified) {
+      return NextResponse.json(
+        { message: "Your university verification must be active before starting a match search." },
+        { status: 403 }
+      );
+    }
+
     // Verify match request belongs to user and is unpaid
     const { data: matchReq, error: reqError } = await supabase
       .from("match_requests")

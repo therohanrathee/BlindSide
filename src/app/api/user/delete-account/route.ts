@@ -16,18 +16,20 @@ export async function POST(request: NextRequest) {
     const userId = user.id;
     const supabaseAdmin = createAdminClient();
 
-    // 1. Delete user files from photos bucket
-    try {
-      const { data: files } = await supabaseAdmin.storage
-        .from("photos")
-        .list(userId);
+    // 1. Delete user files from photos and student-ids buckets
+    for (const bucket of ["photos", "student-ids"]) {
+      try {
+        const { data: files } = await supabaseAdmin.storage
+          .from(bucket)
+          .list(userId);
 
-      if (files && files.length > 0) {
-        const filePaths = files.map((f) => `${userId}/${f.name}`);
-        await supabaseAdmin.storage.from("photos").remove(filePaths);
+        if (files && files.length > 0) {
+          const filePaths = files.map((f) => `${userId}/${f.name}`);
+          await supabaseAdmin.storage.from(bucket).remove(filePaths);
+        }
+      } catch (storageErr) {
+        console.error(`Error removing user storage files (${bucket}) during deletion:`, storageErr);
       }
-    } catch (storageErr) {
-      console.error("Error removing user storage files during deletion:", storageErr);
     }
 
     // 2. Mark active match requests as expired

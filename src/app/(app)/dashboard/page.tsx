@@ -8,6 +8,10 @@ import { getMatchPricingForUser } from "@/lib/match-pricing";
 import s from "./dashboard.module.css";
 import SplashLoader from "@/components/SplashLoader";
 import EyeLogo from "@/components/EyeLogo";
+import IdCardUploader, {
+  type IdCardUniversity,
+  type IdCardSubmissionResponse,
+} from "@/components/IdCardUploader";
 // Minimal Icons
 function HeartIcon({ size = 24, color = "currentColor" }: { size?: number, color?: string }) {
   return (
@@ -235,6 +239,38 @@ function SmokeNoPrefSVG({ fill }: { fill: string }) {
   );
 }
 
+function ScopeMyUniSVG({ fill }: { fill: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke={fill} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={s.prefIcon}>
+      <path d="M22 10L12 5 2 10l10 5 10-5z" />
+      <path d="M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5" />
+      <path d="M22 10v6" />
+    </svg>
+  );
+}
+
+function ScopeNearbyUniSVG({ fill }: { fill: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke={fill} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={s.prefIcon}>
+      <path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z" />
+      <circle cx="12" cy="11" r="2.5" />
+      <path d="M3 11a9 9 0 0 1 1.8-5.4" />
+      <path d="M21 11a9 9 0 0 0-1.8-5.4" />
+    </svg>
+  );
+}
+
+function ScopeAllUniSVG({ fill }: { fill: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke={fill} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={s.prefIcon}>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M2.5 12h19" />
+      <path d="M12 2.5a14.5 14.5 0 0 1 0 19" />
+      <path d="M12 2.5a14.5 14.5 0 0 0 0 19" />
+    </svg>
+  );
+}
+
 function BellIcon({ color = "currentColor", size = 24 }: { color?: string, size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -379,6 +415,12 @@ export default function DashboardPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [userName, setUserName] = useState("");
   const [universityName, setUniversityName] = useState("");
+  const [isUniversityVerified, setIsUniversityVerified] = useState(true);
+  const [myUniversity, setMyUniversity] = useState<(IdCardUniversity & { verification_method?: string }) | null>(null);
+  const [latestIdVerification, setLatestIdVerification] = useState<any | null>(null);
+  const [showIdVerifModal, setShowIdVerifModal] = useState(false);
+  const [idVerifModalMode, setIdVerifModalMode] = useState<"status" | "upload">("status");
+  const [idVerifError, setIdVerifError] = useState("");
   const [walletBalance, setWalletBalance] = useState(0);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [showTransactions, setShowTransactions] = useState(false);
@@ -640,6 +682,7 @@ export default function DashboardPage() {
   const [prefDietary, setPrefDietary] = useState("no_preference");
   const [prefDrinking, setPrefDrinking] = useState("no_preference");
   const [prefSmoking, setPrefSmoking] = useState("no_preference");
+  const [prefScope, setPrefScope] = useState<"university" | "nearby" | "all">("university");
   const [requestId, setRequestId] = useState<string | null>(null);
 
   // Transition & range slider dragging states
@@ -962,7 +1005,7 @@ export default function DashboardPage() {
         // Load User info
         const { data: userRecord, error: userError } = await supabase
           .from("users")
-          .select("first_name, last_name, is_onboarding_complete, university_id, universities(name), date_of_birth, gender, height_cm, weight_kg")
+          .select("first_name, last_name, is_onboarding_complete, is_university_verified, university_id, universities(id, name, verification_method, id_roll_length, id_card_keywords), date_of_birth, gender, height_cm, weight_kg")
           .eq("id", session.user.id)
           .single();
 
@@ -978,7 +1021,12 @@ export default function DashboardPage() {
         if (userRecord) {
           const fullName = `${userRecord.first_name || ""} ${userRecord.last_name || ""}`.trim();
           setUserName(fullName || "User");
-          setUniversityName((userRecord.universities as any)?.name || "Campus");
+          const uniObj = userRecord.universities as any;
+          setUniversityName(uniObj?.name || "Campus");
+          setIsUniversityVerified(Boolean(userRecord.is_university_verified));
+          if (uniObj?.id) {
+            setMyUniversity(uniObj);
+          }
 
           setMyFirstName(userRecord.first_name || "");
           setMyLastName(userRecord.last_name || "");
@@ -987,6 +1035,9 @@ export default function DashboardPage() {
           setMyHeightCm(userRecord.height_cm || 170);
           setMyWeightKg(userRecord.weight_kg || 65);
         }
+
+        // Load latest ID verification status (if user is unverified or has ID-card uni)
+        await refreshVerificationStatus();
 
         // Load Profile
         const { data: profileRecord, error: profileError } = await supabase
@@ -1135,6 +1186,35 @@ export default function DashboardPage() {
     };
   }, [activeMatch?.id, userId, supabase]);
 
+  // Refresh university ID card verification status
+  const refreshVerificationStatus = async () => {
+    try {
+      const res = await fetch("/api/verification/id-card");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success) {
+        setIsUniversityVerified(Boolean(data.isUniversityVerified));
+        if (data.university) {
+          setMyUniversity(data.university);
+          setUniversityName(data.university.name || "Campus");
+        }
+        setLatestIdVerification(data.latestVerification || null);
+      }
+    } catch (err) {
+      console.warn("Could not refresh verification status:", err);
+    }
+  };
+
+  const handleDashboardIdCardSubmitted = async (result: IdCardSubmissionResponse) => {
+    setIdVerifError("");
+    await refreshVerificationStatus();
+    if (result.autoVerified) {
+      setShowIdVerifModal(false);
+    } else {
+      setIdVerifModalMode("status");
+    }
+  };
+
   // Refresh match status machine
   const refreshMatchStatus = async (uid: string) => {
     const { data: request } = await supabase
@@ -1180,6 +1260,13 @@ export default function DashboardPage() {
       setPrefDietary(request.pref_dietary);
       setPrefDrinking(request.pref_drinking);
       setPrefSmoking(request.pref_smoking);
+      setPrefScope(
+        request.scope === "all"
+          ? "all"
+          : request.scope === "nearby" || request.scope === "city"
+          ? "nearby"
+          : "university"
+      );
     } else if (request.status === "active") {
       setMatchStatus("searching");
       startSearchingCountdown(request.expires_at);
@@ -1455,6 +1542,7 @@ export default function DashboardPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          scope: prefScope,
           prefGender,
           prefAgeMin: Math.round(prefAgeMin),
           prefAgeMax: Math.round(prefAgeMax),
@@ -1468,7 +1556,7 @@ export default function DashboardPage() {
       const data = await res.json();
       if (res.ok) {
         setRequestId(data.requestId);
-        setPrefSlide(7); // Go to checkout slide
+        setPrefSlide(8); // Go to checkout slide
       } else {
         setActionError(data.message || "Failed to save preferences.");
       }
@@ -3049,23 +3137,57 @@ export default function DashboardPage() {
               <div key="profile-card" className={s.profileMasterCard}>
                 {/* Mobile Dynamic Action Button */}
                 <div className={s.mobileOnly} style={{ width: "100%", marginBottom: "1rem" }}>
-                  {matchStatus === "none" && (
-                    <button 
-                      className="btn btn-primary btn-pill btn-glow" 
-                      style={{ width: "100%" }}
-                      onClick={() => { setDashboardState(1); setPrefSlide(1); }}
+                  {!isUniversityVerified && (matchStatus === "none" || matchStatus === "unpaid") ? (
+                    <button
+                      className="btn btn-primary btn-pill btn-glow"
+                      style={{
+                        width: "100%",
+                        background:
+                          latestIdVerification?.status === "pending"
+                            ? "rgba(240, 160, 48, 0.14)"
+                            : "var(--accent-gradient)",
+                        border:
+                          latestIdVerification?.status === "pending"
+                            ? "1px solid var(--warning)"
+                            : "none",
+                        color:
+                          latestIdVerification?.status === "pending"
+                            ? "var(--warning)"
+                            : "#ffffff",
+                      }}
+                      onClick={() => {
+                        setIdVerifError("");
+                        setIdVerifModalMode(
+                          latestIdVerification?.status === "pending" ? "status" : "upload"
+                        );
+                        setShowIdVerifModal(true);
+                      }}
                     >
-                      ⚡ Find a Match
+                      {latestIdVerification?.status === "pending"
+                        ? "⏳ Verification Pending — View Status"
+                        : "🪪 Verify Campus ID to Unlock Matching"}
                     </button>
-                  )}
-                  {matchStatus === "unpaid" && (
-                    <button 
-                      className="btn btn-primary btn-pill btn-glow" 
-                      style={{ width: "100%" }}
-                      onClick={() => { setDashboardState(1); setPrefSlide(7); }}
-                    >
-                      🔑 Activate Match Search
-                    </button>
+                  ) : (
+                    <>
+                      {matchStatus === "none" && (
+                        <button 
+                          className="btn btn-primary btn-pill btn-glow" 
+                          style={{ width: "100%" }}
+                          onClick={() => { setDashboardState(1); setPrefSlide(1); }}
+                        >
+                          ⚡ Find a Match
+                        </button>
+                      )}
+                      {matchStatus === "unpaid" && (
+                        <button 
+                          className="btn btn-primary btn-pill btn-glow" 
+                          style={{ width: "100%" }}
+                          onClick={() => { setDashboardState(1); setPrefSlide(8); }}
+                        >
+                          🔑 Activate Match Search
+                        </button>
+                      )}
+                    </>
                   )}
                   {matchStatus === "searching" && (
                     <button 
@@ -3125,6 +3247,29 @@ export default function DashboardPage() {
                   <div className={s.profileUniText}>
                     {universityName}
                   </div>
+                  {!isUniversityVerified && (
+                    <button
+                      type="button"
+                      className={`${s.verifStatusChip} ${
+                        latestIdVerification?.status === "pending"
+                          ? s.verifStatusChipPending
+                          : s.verifStatusChipAlert
+                      }`}
+                      onClick={() => {
+                        setIdVerifError("");
+                        setIdVerifModalMode(
+                          latestIdVerification?.status === "pending" ? "status" : "upload"
+                        );
+                        setShowIdVerifModal(true);
+                      }}
+                    >
+                      {latestIdVerification?.status === "pending"
+                        ? "⏳ ID Verification Pending"
+                        : latestIdVerification?.status === "revoked"
+                        ? "⚠️ Verification Revoked — Re-verify"
+                        : "⚠️ Campus Not Verified"}
+                    </button>
+                  )}
                 </div>
 
                 {/* Bio Details */}
@@ -3332,45 +3477,156 @@ export default function DashboardPage() {
                   {matchStatus === "matched" && <div className={`${s.portalGlowBg} ${s.portalMatchedGlow}`} />}
                   {matchStatus !== "searching" && matchStatus !== "matched" && matchStatus !== "unmatched" && <div className={s.portalGlowBg} />}
 
-                  {matchStatus === "none" && (
+                  {!isUniversityVerified && (matchStatus === "none" || matchStatus === "unpaid") ? (
                     <>
-                      <div className={s.portalRadarCenter} style={{ background: "rgba(232, 58, 114, 0.1)", color: "var(--accent-primary)", width: "64px", height: "64px" }}>
-                        <HeartIcon />
-                      </div>
-                      <h1 className={s.portalTitle}>BlindSide Match Center</h1>
-                      <p className={s.portalDesc}>
-                        Match anonymously with university students. Our compatibility engine pairs you based on values, heights, and interests.
-                      </p>
-                      <button
-                        className="btn btn-primary btn-pill btn-glow"
-                        onClick={() => {
-                          setDashboardState(1);
-                          setPrefSlide(1);
+                      <div
+                        className={s.portalRadarCenter}
+                        style={{
+                          background:
+                            latestIdVerification?.status === "pending"
+                              ? "rgba(240, 160, 48, 0.14)"
+                              : "rgba(232, 58, 114, 0.12)",
+                          color:
+                            latestIdVerification?.status === "pending"
+                              ? "var(--warning)"
+                              : "var(--accent-primary)",
+                          width: "64px",
+                          height: "64px",
                         }}
                       >
-                        ⚡ Find a Match
-                      </button>
-                    </>
-                  )}
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <rect x="2" y="5" width="20" height="14" rx="2.5" />
+                          <circle cx="8" cy="11.5" r="2" />
+                          <line x1="13.5" y1="9.5" x2="19" y2="9.5" />
+                          <line x1="13.5" y1="13.5" x2="17.5" y2="13.5" />
+                        </svg>
+                      </div>
 
-                  {matchStatus === "unpaid" && (
+                      {latestIdVerification?.status === "pending" ? (
+                        <>
+                          <h1 className={s.portalTitle}>Verification Under Review</h1>
+                          <p className={s.portalDesc}>
+                            Your <strong>{universityName}</strong> student ID card was submitted on{" "}
+                            {new Date(latestIdVerification.created_at).toLocaleDateString()}. Matching unlocks automatically once our team verifies your ID.
+                          </p>
+                          <div className={s.verifActionRow}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-pill"
+                              onClick={() => {
+                                setIdVerifError("");
+                                setIdVerifModalMode("status");
+                                setShowIdVerifModal(true);
+                              }}
+                            >
+                              View Request Status
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-pill"
+                              onClick={() => {
+                                setIdVerifError("");
+                                setIdVerifModalMode("upload");
+                                setShowIdVerifModal(true);
+                              }}
+                            >
+                              Submit New Request
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <h1 className={s.portalTitle}>
+                            {latestIdVerification?.status === "revoked"
+                              ? "Campus Verification Revoked"
+                              : latestIdVerification?.status === "rejected"
+                              ? "ID Card Needs Re-upload"
+                              : "Campus Verification Required"}
+                          </h1>
+                          <p className={s.portalDesc}>
+                            {latestIdVerification?.status === "revoked"
+                              ? `Your ${universityName} verification was reverted by an administrator. Submit a fresh photo of your valid student ID to resume matching.`
+                              : latestIdVerification?.status === "rejected"
+                              ? `We couldn't verify your previous ${universityName} ID submission. Please upload a clearer photo to unlock matching.`
+                              : `Verify your ${universityName} student ID card to unlock blind date matching across campuses.`}
+                          </p>
+                          {latestIdVerification?.admin_notes && (
+                            <div className={s.verifAdminNote}>
+                              <strong>Reviewer note:</strong> {latestIdVerification.admin_notes}
+                            </div>
+                          )}
+                          <div className={s.verifActionRow}>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-pill btn-glow"
+                              onClick={() => {
+                                setIdVerifError("");
+                                setIdVerifModalMode("upload");
+                                setShowIdVerifModal(true);
+                              }}
+                            >
+                              🪪 Submit Verification Request
+                            </button>
+                            {latestIdVerification && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-pill"
+                                onClick={() => {
+                                  setIdVerifError("");
+                                  setIdVerifModalMode("status");
+                                  setShowIdVerifModal(true);
+                                }}
+                              >
+                                View Last Status
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  ) : (
                     <>
-                      <div className={s.portalRadarCenter} style={{ background: "rgba(232, 58, 114, 0.1)", color: "var(--accent-primary)", width: "64px", height: "64px" }}>
-                        <HeartIcon />
-                      </div>
-                      <h1 className={s.portalTitle}>Draft Search Ready</h1>
-                      <p className={s.portalDesc}>
-                        You have saved filters ready to go. Activate your search to begin looking for mutual matches.
-                      </p>
-                      <button
-                        className="btn btn-primary btn-pill btn-glow"
-                        onClick={() => {
-                          setDashboardState(1);
-                          setPrefSlide(7);
-                        }}
-                      >
-                        🔑 Activate Match Search
-                      </button>
+                      {matchStatus === "none" && (
+                        <>
+                          <div className={s.portalRadarCenter} style={{ background: "rgba(232, 58, 114, 0.1)", color: "var(--accent-primary)", width: "64px", height: "64px" }}>
+                            <HeartIcon />
+                          </div>
+                          <h1 className={s.portalTitle}>BlindSide Match Center</h1>
+                          <p className={s.portalDesc}>
+                            Match anonymously with verified university students. Choose your own campus, nearby campuses, or open to all universities.
+                          </p>
+                          <button
+                            className="btn btn-primary btn-pill btn-glow"
+                            onClick={() => {
+                              setDashboardState(1);
+                              setPrefSlide(1);
+                            }}
+                          >
+                            ⚡ Find a Match
+                          </button>
+                        </>
+                      )}
+
+                      {matchStatus === "unpaid" && (
+                        <>
+                          <div className={s.portalRadarCenter} style={{ background: "rgba(232, 58, 114, 0.1)", color: "var(--accent-primary)", width: "64px", height: "64px" }}>
+                            <HeartIcon />
+                          </div>
+                          <h1 className={s.portalTitle}>Draft Search Ready</h1>
+                          <p className={s.portalDesc}>
+                            You have saved filters ready to go. Activate your search to begin looking for mutual matches.
+                          </p>
+                          <button
+                            className="btn btn-primary btn-pill btn-glow"
+                            onClick={() => {
+                              setDashboardState(1);
+                              setPrefSlide(8);
+                            }}
+                          >
+                            🔑 Activate Match Search
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
 
@@ -3409,9 +3665,19 @@ export default function DashboardPage() {
                           <HeartIcon />
                         </div>
                       </div>
-                      <h1 className={s.portalTitle}>Campus Search Active</h1>
+                      <h1 className={s.portalTitle}>
+                        {activeRequest?.scope === "all"
+                          ? "All-Campus Search Active"
+                          : activeRequest?.scope === "nearby" || activeRequest?.scope === "city"
+                          ? "Nearby Campus Search Active"
+                          : "Campus Search Active"}
+                      </h1>
                       <p className={s.portalDesc} style={{ marginBottom: "0.25rem" }}>
-                        Scanning {universityName} pool for compatible orbits...
+                        {activeRequest?.scope === "all"
+                          ? "Scanning all verified universities for compatible orbits..."
+                          : activeRequest?.scope === "nearby" || activeRequest?.scope === "city"
+                          ? `Scanning ${universityName} & nearby universities for compatible orbits...`
+                          : `Scanning ${universityName} pool for compatible orbits...`}
                       </p>
                       <div className={s.portalTimerText}>
                         {countdownText}
@@ -3512,10 +3778,10 @@ export default function DashboardPage() {
 
             {/* progress dots */}
             <div className={s.dotRow}>
-              {[1, 2, 3, 4, 5, 6, 7].map((i, idx) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((i, idx) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
                   <div className={`${s.dot} ${i === prefSlide ? s.dotActive : i < prefSlide ? s.dotComplete : ""}`}/>
-                  {idx < 6 && (
+                  {idx < 7 && (
                     <div className={`${s.dotConnector} ${i < prefSlide ? s.dotConnectorDone : ""}`}/>
                   )}
                 </div>
@@ -3880,7 +4146,10 @@ export default function DashboardPage() {
                               key={d.key}
                               type="button"
                               className={`${s.prefCard} ${active ? s.prefCardActive : ""}`}
-                              onClick={() => setPrefSmoking(d.key)}
+                              onClick={() => {
+                                setPrefSmoking(d.key);
+                                setTimeout(() => changePrefSlide(7), 280);
+                              }}
                             >
                               <d.Svg fill={iconColor} />
                               <div className={s.prefCardText}>
@@ -3896,8 +4165,8 @@ export default function DashboardPage() {
                         <button className="btn btn-ghost" onClick={() => changePrefSlide(5)}>
                           ← Back
                         </button>
-                        <button className="btn btn-primary btn-pill" onClick={handleSavePreferences} disabled={submitting}>
-                          {submitting ? "Saving..." : "Save →"}
+                        <button className="btn btn-secondary btn-pill" onClick={() => changePrefSlide(7)}>
+                          Next →
                         </button>
                       </div>
                     </div>
@@ -3905,15 +4174,95 @@ export default function DashboardPage() {
 
                   {prefSlide === 7 && (
                     <div className={s.slideContent}>
-                      <h1 className={s.title}>Activate Campus Search</h1>
-                      <p className={s.subtitle}>Start searching within your university. If no match is found within 7 days, credits return to your wallet.</p>
+                      <h1 className={s.title}>Match Pool Scope</h1>
+                      <p className={s.subtitle}>Choose whether to stay within your campus or open up to nearby or all universities.</p>
+
+                      <div className={s.scopeCardStack}>
+                        {([
+                          {
+                            key: "university",
+                            label: "My University Only",
+                            desc: `Only match with verified students inside ${universityName || "your campus"}`,
+                            Svg: ScopeMyUniSVG,
+                          },
+                          {
+                            key: "nearby",
+                            label: "Nearby Universities",
+                            desc: `Match within ${universityName || "your campus"} & verified campuses in your city or within 30 km`,
+                            Svg: ScopeNearbyUniSVG,
+                          },
+                          {
+                            key: "all",
+                            label: "All Universities",
+                            desc: "Open to verified students across every university on BlindSide",
+                            Svg: ScopeAllUniSVG,
+                          },
+                        ] as const).map((opt) => {
+                          const active = prefScope === opt.key;
+                          const iconColor = active ? "var(--accent-primary)" : "var(--text-muted)";
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              className={`${s.prefCard} ${active ? s.prefCardActive : ""}`}
+                              onClick={() => setPrefScope(opt.key)}
+                            >
+                              <opt.Svg fill={iconColor} />
+                              <div className={s.prefCardText}>
+                                <span className={s.prefCardTitle}>{opt.label}</span>
+                                <span className={s.prefCardDesc} style={{ fontSize: "0.75rem" }}>{opt.desc}</span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className={s.slideFooter}>
+                        <button className="btn btn-ghost" onClick={() => changePrefSlide(6)}>
+                          ← Back
+                        </button>
+                        <button className="btn btn-primary btn-pill" onClick={handleSavePreferences} disabled={submitting}>
+                          {submitting ? "Saving..." : "Save →"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {prefSlide === 8 && (
+                    <div className={s.slideContent}>
+                      <h1 className={s.title}>
+                        {prefScope === "all"
+                          ? "Activate All-Campus Search"
+                          : prefScope === "nearby"
+                          ? "Activate Nearby Search"
+                          : "Activate Campus Search"}
+                      </h1>
+                      <p className={s.subtitle}>
+                        {prefScope === "all"
+                          ? "Start searching across all verified universities. If no match is found within 7 days, credits return to your wallet."
+                          : prefScope === "nearby"
+                          ? "Start searching your campus & nearby universities. If no match is found within 7 days, credits return to your wallet."
+                          : "Start searching within your university. If no match is found within 7 days, credits return to your wallet."}
+                      </p>
 
                       <div className={s.checkoutCard}>
-                        <div className={s.checkoutTitle}>University Match Search</div>
+                        <div className={s.checkoutTitle}>
+                          {prefScope === "all"
+                            ? "All Universities Match Search"
+                            : prefScope === "nearby"
+                            ? "Nearby Universities Match Search"
+                            : "My University Match Search"}
+                        </div>
                         <div className={s.checkoutPrice}>₹{isFirstMatch ? "49.00" : "69.00"}</div>
                         <div className={s.checkoutText}>
-                          • Only matches students inside <strong>{universityName}</strong><br />
-                          • Bidirectional compatibility check<br />
+                          {prefScope === "all" ? (
+                            <>• Open to verified students across <strong>all universities</strong><br /></>
+                          ) : prefScope === "nearby" ? (
+                            <>• Matches students at <strong>{universityName}</strong> &amp; nearby campuses<br /></>
+                          ) : (
+                            <>• Only matches students inside <strong>{universityName}</strong><br /></>
+                          )}
+                          • Bidirectional compatibility &amp; scope check<br />
                           • 7-day refund guarantee to wallet
                         </div>
                       </div>
@@ -3946,7 +4295,7 @@ export default function DashboardPage() {
                       )}
 
                       <div className={s.slideFooter} style={{ marginTop: "1rem" }}>
-                        <button className="btn btn-ghost" onClick={() => changePrefSlide(6)}>
+                        <button className="btn btn-ghost" onClick={() => changePrefSlide(7)}>
                           ← Edit Filters
                         </button>
                         <button className="btn btn-ghost" onClick={() => setDashboardState(0)}>
@@ -3975,7 +4324,13 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <h1 className={s.searchingTitle}>Searching your campus...</h1>
+            <h1 className={s.searchingTitle}>
+              {activeRequest?.scope === "all"
+                ? "Searching all universities..."
+                : activeRequest?.scope === "nearby" || activeRequest?.scope === "city"
+                ? "Searching nearby campuses..."
+                : "Searching your campus..."}
+            </h1>
             <p className={s.searchingText}>
               We are actively matching you based on compatibility vectors. Check back shortly.
             </p>
@@ -4836,6 +5191,158 @@ export default function DashboardPage() {
       )}
 
       {showGuidelineModal && <PushGuidelinesModal onClose={() => setShowGuidelineModal(false)} />}
+
+      {showIdVerifModal && (
+        <div
+          className={s.editOverlayModal}
+          style={{ zIndex: 9999 }}
+          onClick={() => setShowIdVerifModal(false)}
+        >
+          <div
+            className={s.editModalContent}
+            style={{ maxWidth: "500px", alignSelf: "center", justifySelf: "center", margin: "auto", maxHeight: "90vh", overflowY: "auto" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
+              <h2 className={s.modalTitle} style={{ margin: 0 }}>
+                {idVerifModalMode === "status" ? "ID Verification Status" : "Verify Campus ID Card"}
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowIdVerifModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            {idVerifModalMode === "status" && latestIdVerification ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                <div className={s.verifModalStatusRow}>
+                  <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{universityName}</span>
+                  <span
+                    className={`${s.verifStatusBadge} ${
+                      latestIdVerification.status === "pending"
+                        ? s.verifBadgePending
+                        : latestIdVerification.status === "approved" || latestIdVerification.status === "auto_verified"
+                        ? s.verifBadgeApproved
+                        : s.verifBadgeRejected
+                    }`}
+                  >
+                    {latestIdVerification.status === "pending"
+                      ? "Pending Review"
+                      : latestIdVerification.status === "revoked"
+                      ? "Revoked"
+                      : latestIdVerification.status === "rejected"
+                      ? "Rejected"
+                      : "Verified"}
+                  </span>
+                </div>
+
+                {latestIdVerification.signed_image_url && (
+                  <img
+                    src={latestIdVerification.signed_image_url}
+                    alt="Submitted Student ID"
+                    className={s.verifModalPreviewImg}
+                  />
+                )}
+
+                <div className={s.verifDetailsGrid}>
+                  <div>
+                    <span className={s.verifDetailLabel}>Submitted</span>
+                    <span className={s.verifDetailVal}>
+                      {new Date(latestIdVerification.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                  <div>
+                    <span className={s.verifDetailLabel}>Roll / Barcode #</span>
+                    <span className={s.verifDetailVal}>
+                      {latestIdVerification.barcode_roll_number || "Not decoded"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className={s.verifDetailLabel}>Detected Name</span>
+                    <span className={s.verifDetailVal}>
+                      {latestIdVerification.extracted_name || "Pending review"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className={s.verifDetailLabel}>Valid Upto</span>
+                    <span className={s.verifDetailVal}>
+                      {latestIdVerification.extracted_valid_upto || "Pending review"}
+                    </span>
+                  </div>
+                </div>
+
+                {latestIdVerification.admin_notes && (
+                  <div className={s.verifAdminNote}>
+                    <strong>Reviewer note:</strong> {latestIdVerification.admin_notes}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.5rem" }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-pill"
+                    style={{ flex: 1 }}
+                    onClick={() => setShowIdVerifModal(false)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-pill"
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      setIdVerifError("");
+                      setIdVerifModalMode("upload");
+                    }}
+                  >
+                    Submit New ID Card
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }}>
+                <p className={s.modalSubtitle} style={{ margin: 0 }}>
+                  Upload a clear photo of your valid <strong>{universityName}</strong> student ID card. If OCR &amp; barcode checks pass, you&apos;ll be verified instantly — otherwise our team will review it shortly.
+                </p>
+
+                {idVerifError && (
+                  <div className={s.errorAlert} style={{ marginBottom: 0 }}>
+                    {idVerifError}
+                  </div>
+                )}
+
+                {userId && myUniversity ? (
+                  <IdCardUploader
+                    userId={userId}
+                    university={myUniversity}
+                    profileFirstName={myFirstName}
+                    profileLastName={myLastName}
+                    onSubmitted={handleDashboardIdCardSubmitted}
+                    onError={setIdVerifError}
+                  />
+                ) : (
+                  <div style={{ color: "var(--text-secondary)", fontSize: "var(--text-sm)" }}>
+                    University details unavailable. Please refresh the page.
+                  </div>
+                )}
+
+                {latestIdVerification && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setIdVerifModalMode("status")}
+                  >
+                    ← Back to Current Request Status
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       
       {showPushPrompt && (
         <div className={s.editOverlayModal} style={{ zIndex: 9999 }}>

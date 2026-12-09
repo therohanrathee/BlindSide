@@ -59,9 +59,21 @@ export async function POST(request: NextRequest) {
     // Verify university verification status
     const { data: userCurrent } = await supabase
       .from("users")
-      .select("is_university_verified, university_email")
+      .select("is_university_verified, university_email, university_id")
       .eq("id", userId)
       .single();
+
+    // Fetch selected university verification rules if universityId provided
+    const effectiveUniId = universityId || userCurrent?.university_id || null;
+    let selectedUni: { id: string; name: string; verification_method: string } | null = null;
+    if (effectiveUniId) {
+      const { data: uniRow } = await supabase
+        .from("universities")
+        .select("id, name, verification_method")
+        .eq("id", effectiveUniId)
+        .maybeSingle();
+      if (uniRow) selectedUni = uniRow;
+    }
 
     // 1. Prepare user update
     const userUpdate: any = {
@@ -78,7 +90,33 @@ export async function POST(request: NextRequest) {
     if (gender) userUpdate.gender = gender;
     if (universityId) userUpdate.university_id = universityId;
 
-    if (universityEmail) {
+    const isIdCardUniversity =
+      selectedUni?.verification_method === "id_card" ||
+      (selectedUni?.verification_method === "both" && !universityEmail);
+
+    if (isIdCardUniversity && effectiveUniId) {
+      // Allow completing onboarding once an ID card has been submitted (auto_verified, approved, or pending)
+      const { data: latestIdVerif } = await supabase
+        .from("university_id_verifications")
+        .select("id, status")
+        .eq("user_id", userId)
+        .eq("university_id", effectiveUniId)
+        .in("status", ["auto_verified", "approved", "pending"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!latestIdVerif) {
+        return NextResponse.json(
+          { message: "Please upload your university ID card before completing onboarding." },
+          { status: 400 }
+        );
+      }
+
+      userUpdate.university_email = null;
+      userUpdate.is_university_verified =
+        latestIdVerif.status === "auto_verified" || latestIdVerif.status === "approved";
+    } else if (universityEmail) {
       const normalizedUniEmail = universityEmail.trim().toLowerCase();
       userUpdate.university_email = normalizedUniEmail;
 
@@ -101,6 +139,11 @@ export async function POST(request: NextRequest) {
         }
         userUpdate.is_university_verified = true;
       }
+    } else if (!userCurrent?.is_university_verified) {
+      return NextResponse.json(
+        { message: "Please complete university verification before finishing onboarding." },
+        { status: 400 }
+      );
     }
 
     if (latitude) userUpdate.latitude = parseFloat(latitude);

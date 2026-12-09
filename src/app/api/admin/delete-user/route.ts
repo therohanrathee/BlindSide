@@ -26,15 +26,17 @@ export async function POST(request: NextRequest) {
 
     const userEmail = userRecord?.email?.toLowerCase()?.trim();
 
-    // 2. Delete storage files (photos bucket)
-    try {
-      const { data: files } = await supabase.storage.from("photos").list(user_id);
-      if (files && files.length > 0) {
-        const filePaths = files.map((f) => `${user_id}/${f.name}`);
-        await supabase.storage.from("photos").remove(filePaths);
+    // 2. Delete storage files (photos & student-ids buckets)
+    for (const bucket of ["photos", "student-ids"]) {
+      try {
+        const { data: files } = await supabase.storage.from(bucket).list(user_id);
+        if (files && files.length > 0) {
+          const filePaths = files.map((f) => `${user_id}/${f.name}`);
+          await supabase.storage.from(bucket).remove(filePaths);
+        }
+      } catch (storageErr) {
+        console.warn(`Storage cleanup error (${bucket}):`, storageErr);
       }
-    } catch (storageErr) {
-      console.warn("Storage cleanup error:", storageErr);
     }
 
     // 3. Find user match requests first
@@ -122,6 +124,9 @@ export async function POST(request: NextRequest) {
     if (userEmail) {
       await supabase.from("otp_verifications").delete().eq("email", userEmail);
     }
+
+    // 14.5 Delete university_id_verifications
+    await supabase.from("university_id_verifications").delete().eq("user_id", user_id);
 
     // 15. Delete onboarding_leads
     await supabase.from("onboarding_leads").delete().eq("user_id", user_id);

@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
         date_of_birth,
         height_cm,
         is_onboarding_complete,
+        is_university_verified,
         is_suspended,
         is_first_match_used,
         created_at,
@@ -259,6 +260,63 @@ export async function GET(request: NextRequest) {
       .select("*")
       .order("name", { ascending: true });
 
+    // 6.1 Fetch All Student ID Card Verifications (pending, auto_verified, approved, rejected, revoked)
+    let enrichedIdVerifications: Array<Record<string, unknown>> = [];
+    try {
+      const { data: idVerifs, error: idVerifsErr } = await supabase
+        .from("university_id_verifications")
+        .select(`
+          *,
+          user:users (
+            id,
+            first_name,
+            last_name,
+            email,
+            gender,
+            date_of_birth,
+            is_university_verified,
+            is_onboarding_complete,
+            is_suspended
+          ),
+          university:universities (
+            id,
+            name,
+            city,
+            state,
+            id_roll_length
+          )
+        `)
+        .order("created_at", { ascending: false });
+
+      if (!idVerifsErr && idVerifs) {
+        const signedIdMap: Record<string, string> = {};
+        await Promise.all(
+          idVerifs.map(async (v) => {
+            if (v.id_card_image_path) {
+              try {
+                const { data } = await supabase.storage
+                  .from("student-ids")
+                  .createSignedUrl(v.id_card_image_path, 3600 * 24);
+                if (data?.signedUrl) {
+                  signedIdMap[v.id] = data.signedUrl;
+                }
+              } catch {
+                // Ignore individual signing errors
+              }
+            }
+          })
+        );
+
+        enrichedIdVerifications = idVerifs.map((v) => ({
+          ...v,
+          signed_id_card_url: signedIdMap[v.id] || "",
+          user_photo_url: signedPhotoMap[v.user_id] || "",
+        }));
+      }
+    } catch (idVerifCatchErr) {
+      console.warn("Could not fetch university_id_verifications:", idVerifCatchErr);
+    }
+
     // 7. Compute High-Level Statistics
     const totalUsers = enrichedUsers.length;
     const onboardedUsers = enrichedUsers.filter((u) => u.is_onboarding_complete).length;
@@ -348,6 +406,8 @@ export async function GET(request: NextRequest) {
       plannedDates,
       declinedMatches,
       pendingReports: (reports || []).filter((rep) => rep.status === "pending").length,
+      pendingVerifications: enrichedIdVerifications.filter((v) => v.status === "pending").length,
+      totalIdVerifications: enrichedIdVerifications.length,
     };
 
     return NextResponse.json({
@@ -359,6 +419,7 @@ export async function GET(request: NextRequest) {
       matches: enrichedMatches,
       reports: reports || [],
       universities: universities || [],
+      idVerifications: enrichedIdVerifications,
     });
   } catch (err: any) {
     console.error("Admin data fetch error:", err);

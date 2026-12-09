@@ -16,9 +16,32 @@ export async function POST(request: NextRequest) {
     }
 
     const userId = session.user.id;
+
+    // Enforce active university verification before creating/updating match requests
+    const { data: userRec } = await supabase
+      .from("users")
+      .select("is_university_verified, is_suspended")
+      .eq("id", userId)
+      .single();
+
+    if (userRec?.is_suspended) {
+      return NextResponse.json(
+        { message: "Your account is currently suspended." },
+        { status: 403 }
+      );
+    }
+
+    if (!userRec?.is_university_verified) {
+      return NextResponse.json(
+        { message: "Your university verification must be approved before you can start matching." },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
 
     const {
+      scope: rawScope,
       prefGender,
       prefAgeMin,
       prefAgeMax,
@@ -28,6 +51,14 @@ export async function POST(request: NextRequest) {
       prefDrinking,
       prefSmoking,
     } = body;
+
+    const allowedScopes = new Set(["university", "nearby", "all"]);
+    const normalizedScope =
+      typeof rawScope === "string" && allowedScopes.has(rawScope)
+        ? rawScope
+        : rawScope === "city"
+        ? "nearby"
+        : "university";
 
     // Check if there's already an active (or unpaid) request
     const { data: existing } = await supabase
@@ -52,11 +83,11 @@ export async function POST(request: NextRequest) {
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     // Authoritative pricing: first match discount is preserved until the user actually receives a match
-    const { isFirstMatch, price: feePaid } = await getMatchPricingForUser(supabase, userId);
+    const { price: feePaid } = await getMatchPricingForUser(supabase, userId);
 
     const requestData = {
       user_id: userId,
-      scope: "university",
+      scope: normalizedScope,
       fee_paid: feePaid,
       payment_method: "wallet",
       pref_gender: prefGender || "everyone",

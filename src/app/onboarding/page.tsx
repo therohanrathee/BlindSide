@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import s from "./onboarding.module.css";
 import AboutYouWizard from "./AboutYouWizard";
 import SplashLoader from "@/components/SplashLoader";
+import IdCardUploader, { type IdCardSubmissionResponse } from "@/components/IdCardUploader";
 
 // Minimal icons
 function ShieldIcon() {
@@ -22,7 +23,10 @@ function ShieldIcon() {
 interface University {
   id: string;
   name: string;
-  email_domain: string;
+  email_domain: string | null;
+  verification_method: "email_otp" | "id_card" | "both";
+  id_roll_length?: number | null;
+  id_card_keywords?: string[] | null;
 }
 
 function OnboardingContent() {
@@ -89,6 +93,7 @@ function OnboardingContent() {
   const [uniOtp, setUniOtp] = useState("");
   const [uniOtpSent, setUniOtpSent] = useState(false);
   const [uniVerified, setUniVerified] = useState(false);
+  const [idCardStatus, setIdCardStatus] = useState<"none" | "pending" | "auto_verified">("none");
   
   // Location State (Step 7)
   const [lat, setLat] = useState<number | null>(null);
@@ -121,9 +126,10 @@ function OnboardingContent() {
       // Load universities
       const { data: unis } = await supabase
         .from("universities")
-        .select("id, name, email_domain")
-        .eq("is_active", true);
-      if (unis) setUniversities(unis);
+        .select("id, name, email_domain, verification_method, id_roll_length, id_card_keywords")
+        .eq("is_active", true)
+        .order("name", { ascending: true });
+      if (unis) setUniversities(unis as University[]);
 
       // Check current session and pending registration status
       const { data: { session } } = await supabase.auth.getSession();
@@ -151,6 +157,16 @@ function OnboardingContent() {
           .from("profiles")
           .select("hobbies, dietary, drinking, smoking, fitness")
           .eq("user_id", session.user.id)
+          .maybeSingle();
+
+        // Fetch latest ID card verification submission if any
+        const { data: idVerifData } = await supabase
+          .from("university_id_verifications")
+          .select("id, university_id, status")
+          .eq("user_id", session.user.id)
+          .in("status", ["pending", "auto_verified", "approved"])
+          .order("created_at", { ascending: false })
+          .limit(1)
           .maybeSingle();
 
         if (userData) {
@@ -188,12 +204,19 @@ function OnboardingContent() {
             setUniEmail(userData.university_email);
             setUniVerified(userData.is_university_verified);
             setUniOtpSent(userData.is_university_verified);
+          } else if (userData.is_university_verified) {
+            setUniVerified(true);
+            setIdCardStatus("auto_verified");
+          } else if (idVerifData?.status === "pending") {
+            setIdCardStatus("pending");
           }
 
           // Determine the correct step based on DB data completeness
           let targetStep = 4;
           const hasHobbiesData = profileData?.hobbies && profileData.hobbies.length === 3;
-          const hasStep6Data = userData.is_university_verified && userData.university_id;
+          const hasStep6Data =
+            Boolean(userData.university_id) &&
+            (Boolean(userData.is_university_verified) || idVerifData?.status === "pending");
 
           if (hasStep6Data) {
             targetStep = 7;
@@ -403,7 +426,7 @@ function OnboardingContent() {
     }
 
     const selectedUni = universities.find(u => u.id === selectedUniId);
-    if (!selectedUni) return;
+    if (!selectedUni || !selectedUni.email_domain) return;
 
     // Domain match check
     const emailDomain = uniEmail.split("@")[1]?.toLowerCase();
@@ -668,8 +691,13 @@ function OnboardingContent() {
     setSelectedUniId(uni.id);
     setUniSearch(uni.name);
     setShowSuggestions(false);
+    setUniEmail("");
+    setUniOtp("");
     setUniOtpSent(false);
     setUniVerified(false);
+    setIdCardStatus("none");
+    setActionError("");
+    setActionSuccess("");
 
     // Save selected university ID to public.users immediately
     if (userId) {
@@ -684,8 +712,30 @@ function OnboardingContent() {
     }
   };
 
-  const filteredUnis = universities.filter(u =>
-    u.name.toLowerCase().includes(uniSearch.toLowerCase())
+  const selectedUniversity = universities.find((u) => u.id === selectedUniId) || null;
+  const isIdCardUni = selectedUniversity?.verification_method === "id_card";
+  const canProceedFromStep6 =
+    Boolean(selectedUniId) && (uniVerified || idCardStatus === "pending" || idCardStatus === "auto_verified");
+
+  const handleIdCardSubmitted = (result: IdCardSubmissionResponse) => {
+    setActionError("");
+    if (result.autoVerified) {
+      setUniVerified(true);
+      setIdCardStatus("auto_verified");
+      setActionSuccess("ID card verified instantly!");
+    } else {
+      setUniVerified(false);
+      setIdCardStatus("pending");
+      setActionSuccess(
+        "ID card submitted for admin verification! You can finish setup now and track your status on the dashboard."
+      );
+    }
+  };
+
+  const filteredUnis = universities.filter((u) =>
+    uniSearch.trim() === ""
+      ? true
+      : u.name.toLowerCase().includes(uniSearch.toLowerCase())
   );
 
   // Wizard completion handler (Step 4)
@@ -759,7 +809,7 @@ function OnboardingContent() {
     setActionSuccess("");
 
     if (step === 6) {
-      if (!uniVerified) return;
+      if (!canProceedFromStep6) return;
 
       setSubmitting(true);
       try {
@@ -985,8 +1035,10 @@ function OnboardingContent() {
                 </>
               ) : (
                 <>
-                  {!uniVerified && (
-                    <p className={s.stepSubtitle}>Choose your campus from our verified list and authenticate your university email.</p>
+                  {!uniVerified && idCardStatus !== "pending" && (
+                    <p className={s.stepSubtitle}>
+                      Choose your campus from our verified list and confirm your active student status.
+                    </p>
                   )}
 
                   <div className={s.formGroup} ref={suggestionsRef}>
@@ -995,20 +1047,21 @@ function OnboardingContent() {
                       type="text"
                       id="uni-search"
                       className={s.input}
-                      placeholder="Type to search your university..."
+                      placeholder="Select or search your university..."
                       value={uniSearch}
                       onChange={(e) => {
                         setUniSearch(e.target.value);
                         setSelectedUniId("");
                         setUniVerified(false);
                         setUniOtpSent(false);
+                        setIdCardStatus("none");
                         setShowSuggestions(true);
                       }}
                       onFocus={() => setShowSuggestions(true)}
                       disabled={uniVerified}
                     />
 
-                    {showSuggestions && uniSearch.trim().length > 0 && (
+                    {showSuggestions && (
                       <ul className={s.suggestionsList}>
                         {filteredUnis.length > 0 ? (
                           filteredUnis.map((uni) => (
@@ -1016,8 +1069,12 @@ function OnboardingContent() {
                               key={uni.id}
                               className={s.suggestionItem}
                               onClick={() => handleSelectUniversity(uni)}
+                              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}
                             >
-                              {uni.name}
+                              <span>{uni.name}</span>
+                              <span style={{ fontSize: "0.7rem", color: "var(--text-muted)", fontWeight: 600 }}>
+                                {uni.verification_method === "id_card" ? "ID Card" : "Student Email"}
+                              </span>
                             </li>
                           ))
                         ) : (
@@ -1029,7 +1086,7 @@ function OnboardingContent() {
                     )}
                   </div>
 
-                  {selectedUniId && (
+                  {selectedUniversity && !isIdCardUni && (
                     <div className={s.formGroup}>
                       <label className={s.label} htmlFor="uni-email">University Email</label>
                       <div className={s.verifyEmailRow}>
@@ -1037,7 +1094,11 @@ function OnboardingContent() {
                           type="email"
                           id="uni-email"
                           className={s.input}
-                          placeholder="you@college.ac.in"
+                          placeholder={
+                            selectedUniversity.email_domain
+                              ? `you@${selectedUniversity.email_domain}`
+                              : "you@college.ac.in"
+                          }
                           value={uniEmail}
                           onChange={(e) => setUniEmail(e.target.value)}
                           disabled={uniVerified}
@@ -1052,6 +1113,31 @@ function OnboardingContent() {
                             {submitting ? "Sending..." : "Send OTP"}
                           </button>
                         )}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedUniversity && isIdCardUni && !uniVerified && idCardStatus !== "pending" && userId && (
+                    <div className={s.formGroup} style={{ marginTop: "0.5rem" }}>
+                      <label className={s.label}>Student ID Card Verification</label>
+                      <IdCardUploader
+                        userId={userId}
+                        university={selectedUniversity}
+                        profileFirstName={firstName}
+                        profileLastName={lastName}
+                        onSubmitted={handleIdCardSubmitted}
+                        onError={setActionError}
+                      />
+                    </div>
+                  )}
+
+                  {idCardStatus === "pending" && !uniVerified && (
+                    <div className={s.formGroup} style={{ marginTop: "0.75rem" }}>
+                      <div className={s.onbPending}>
+                        <strong>ID Card Submitted for Admin Review</strong>
+                        <p style={{ marginTop: "0.35rem", opacity: 0.9 }}>
+                          You can continue finishing setup now. Matching will unlock on your dashboard as soon as our team approves your ID card.
+                        </p>
                       </div>
                     </div>
                   )}
@@ -1152,7 +1238,7 @@ function OnboardingContent() {
                   type="button"
                   className="btn btn-secondary btn-pill"
                   onClick={handleNextStep}
-                  disabled={step === 6 && !uniVerified}
+                  disabled={step === 6 && !canProceedFromStep6}
                 >
                   Continue →
                 </button>

@@ -84,6 +84,12 @@ function formatLastActive(dateStr?: string | null): { text: string; isRecent: bo
   return { text: date.toLocaleDateString(), isRecent: false, title: fullDate };
 }
 
+function formatScopeLabel(scope?: string): string {
+  if (scope === "all") return "All Universities";
+  if (scope === "nearby" || scope === "city") return "Nearby Universities";
+  return "My University";
+}
+
 export default function AdminDashboardPage() {
   // Authentication State
   const [authStatus, setAuthStatus] = useState<"checking" | "unauthenticated" | "authenticated">("checking");
@@ -92,7 +98,7 @@ export default function AdminDashboardPage() {
   const [loginLoading, setLoginLoading] = useState(false);
 
   // Tab State
-  const [activeTab, setActiveTab] = useState<"overview" | "canvas" | "users" | "requests" | "matches" | "reports">("canvas");
+  const [activeTab, setActiveTab] = useState<"overview" | "canvas" | "verifications" | "users" | "requests" | "matches" | "reports">("canvas");
 
   // Admin Data State
   const [dataLoading, setDataLoading] = useState(false);
@@ -103,6 +109,16 @@ export default function AdminDashboardPage() {
   const [matches, setMatches] = useState<any[]>([]);
   const [reports, setReports] = useState<any[]>([]);
   const [universities, setUniversities] = useState<any[]>([]);
+  const [idVerifications, setIdVerifications] = useState<any[]>([]);
+
+  // ID Verification Queue State
+  const [verifFilter, setVerifFilter] = useState<"all" | "pending" | "auto_verified" | "approved" | "rejected">("all");
+  const [verifSearch, setVerifSearch] = useState("");
+  const [verifActionTarget, setVerifActionTarget] = useState<{ verif: any; action: "approve" | "reject" | "revoke" } | null>(null);
+  const [verifAdminNotes, setVerifAdminNotes] = useState("");
+  const [verifActionLoading, setVerifActionLoading] = useState(false);
+  const [zoomedIdImage, setZoomedIdImage] = useState<string | null>(null);
+  const [expandedOcrId, setExpandedOcrId] = useState<string | null>(null);
 
   // Interactive Node Canvas Matchmaker State
   const [selectedNodeA, setSelectedNodeA] = useState<any | null>(null);
@@ -178,6 +194,7 @@ export default function AdminDashboardPage() {
         setMatches(json.matches || []);
         setReports(json.reports || []);
         setUniversities(json.universities || []);
+        setIdVerifications(json.idVerifications || []);
       }
     } catch (err) {
       console.error("Failed to load admin data:", err);
@@ -415,6 +432,73 @@ export default function AdminDashboardPage() {
     }
   };
 
+  // 12. Execute ID Verification Action (Approve / Reject / Revoke)
+  const handleExecuteIdVerificationAction = async () => {
+    if (!verifActionTarget) return;
+    setVerifActionLoading(true);
+
+    try {
+      const res = await fetch("/api/admin/id-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          verification_id: verifActionTarget.verif.id,
+          action: verifActionTarget.action,
+          admin_notes: verifAdminNotes,
+        }),
+      });
+
+      const json = await res.json();
+      if (res.ok && json.success) {
+        const verb =
+          verifActionTarget.action === "approve"
+            ? "Approved"
+            : verifActionTarget.action === "revoke"
+            ? "Revoked verification for"
+            : "Rejected";
+        setToastMessage(
+          `🪪 ${verb} ${verifActionTarget.verif.user?.first_name || "student"}. ${
+            json.email_sent ? "Notification email sent." : ""
+          }`
+        );
+        setTimeout(() => setToastMessage(null), 5000);
+        setVerifActionTarget(null);
+        setVerifAdminNotes("");
+        await fetchAdminData();
+      } else {
+        alert(json.error || "Failed to update ID verification.");
+      }
+    } catch (err: any) {
+      alert("Error updating verification: " + err.message);
+    } finally {
+      setVerifActionLoading(false);
+    }
+  };
+
+  // Filtered ID Verifications
+  const filteredIdVerifications = useMemo(() => {
+    return idVerifications.filter((v) => {
+      const q = verifSearch.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        (v.user?.first_name && v.user.first_name.toLowerCase().includes(q)) ||
+        (v.user?.last_name && v.user.last_name.toLowerCase().includes(q)) ||
+        (v.user?.email && v.user.email.toLowerCase().includes(q)) ||
+        (v.barcode_roll_number && v.barcode_roll_number.toLowerCase().includes(q)) ||
+        (v.extracted_name && v.extracted_name.toLowerCase().includes(q)) ||
+        (v.university?.name && v.university.name.toLowerCase().includes(q));
+
+      const matchStatus =
+        verifFilter === "all" ||
+        (verifFilter === "pending" && v.status === "pending") ||
+        (verifFilter === "auto_verified" && v.status === "auto_verified") ||
+        (verifFilter === "approved" && v.status === "approved") ||
+        (verifFilter === "rejected" && (v.status === "rejected" || v.status === "revoked"));
+
+      return matchSearch && matchStatus;
+    });
+  }, [idVerifications, verifSearch, verifFilter]);
+
   // Filtered Users
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
@@ -553,6 +637,19 @@ export default function AdminDashboardPage() {
             {activeRequests.length > 0 && <span className={s.tabBadge}>{activeRequests.length}</span>}
           </button>
           <button
+            className={`${s.tabBtn} ${activeTab === "verifications" ? s.tabBtnActive : ""}`}
+            onClick={() => setActiveTab("verifications")}
+          >
+            🪪 ID Verifications
+            {stats?.pendingVerifications > 0 ? (
+              <span className={s.tabBadge} style={{ background: "#f59e0b", color: "#000" }}>
+                {stats.pendingVerifications}
+              </span>
+            ) : (
+              <span className={s.tabBadge}>{idVerifications.length}</span>
+            )}
+          </button>
+          <button
             className={`${s.tabBtn} ${activeTab === "overview" ? s.tabBtnActive : ""}`}
             onClick={() => setActiveTab("overview")}
           >
@@ -683,7 +780,7 @@ export default function AdminDashboardPage() {
                             </div>
                             <div className={s.nodePrefItem}>
                               <span style={{ color: "#9ca3af" }}>Scope:</span>
-                              <span style={{ textTransform: "capitalize", color: "#60a5fa" }}>{req.scope}</span>
+                              <span style={{ color: "#60a5fa", fontWeight: 600 }}>{formatScopeLabel(req.scope)}</span>
                             </div>
                             <div className={s.nodePrefItem}>
                               <span style={{ color: "#9ca3af" }}>Fee Paid:</span>
@@ -703,6 +800,378 @@ export default function AdminDashboardPage() {
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* =========================================================================
+              TAB: STUDENT ID CARD VERIFICATIONS (PENDING + AUTO-VERIFIED + AUDIT)
+              ========================================================================= */}
+          {activeTab === "verifications" && (
+            <div>
+              <div className={s.tableControls} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
+                <input
+                  type="text"
+                  placeholder="Search by name, email, roll #, university..."
+                  value={verifSearch}
+                  onChange={(e) => setVerifSearch(e.target.value)}
+                  className={s.searchInput}
+                />
+                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                  {([
+                    { key: "all", label: `All (${idVerifications.length})` },
+                    { key: "pending", label: `Pending (${idVerifications.filter((v) => v.status === "pending").length})` },
+                    { key: "auto_verified", label: `Auto-Verified (${idVerifications.filter((v) => v.status === "auto_verified").length})` },
+                    { key: "approved", label: `Approved (${idVerifications.filter((v) => v.status === "approved").length})` },
+                    { key: "rejected", label: `Rejected/Revoked (${idVerifications.filter((v) => v.status === "rejected" || v.status === "revoked").length})` },
+                  ] as const).map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      className={s.smallActionBtn}
+                      onClick={() => setVerifFilter(f.key)}
+                      style={{
+                        padding: "0.5rem 0.9rem",
+                        fontSize: "0.78rem",
+                        fontWeight: 700,
+                        background:
+                          verifFilter === f.key
+                            ? "linear-gradient(135deg, #e83a72, #7c5ce8)"
+                            : "rgba(255,255,255,0.05)",
+                        color: verifFilter === f.key ? "#ffffff" : "#cbd5e1",
+                        border:
+                          verifFilter === f.key
+                            ? "1px solid transparent"
+                            : "1px solid rgba(255,255,255,0.1)",
+                      }}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredIdVerifications.length === 0 ? (
+                <div className={s.tableCard} style={{ padding: "3rem", textAlign: "center", color: "#9ca3af" }}>
+                  <div style={{ fontSize: "2.5rem", marginBottom: "0.75rem" }}>🪪</div>
+                  <div style={{ fontWeight: 700, color: "#e5e7eb" }}>No ID Card Submissions Found</div>
+                  <div style={{ fontSize: "0.85rem", marginTop: "0.35rem" }}>
+                    All Gurugram University &amp; ID-card university submissions (both auto-verified and pending) appear here for review and auditing.
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(460px, 1fr))", gap: "1.25rem" }}>
+                  {filteredIdVerifications.map((v) => {
+                    const statusBadgeMap: Record<string, { bg: string; color: string; label: string }> = {
+                      pending: { bg: "rgba(245, 158, 11, 0.16)", color: "#fbbf24", label: "⏳ Pending Review" },
+                      auto_verified: { bg: "rgba(16, 185, 129, 0.16)", color: "#34d399", label: "⚡ Auto-Verified" },
+                      approved: { bg: "rgba(59, 130, 246, 0.16)", color: "#60a5fa", label: "✅ Admin Approved" },
+                      rejected: { bg: "rgba(239, 68, 68, 0.16)", color: "#f87171", label: "❌ Rejected" },
+                      revoked: { bg: "rgba(239, 68, 68, 0.22)", color: "#fca5a5", label: "🚫 Revoked" },
+                    };
+                    const badge = statusBadgeMap[v.status] || statusBadgeMap.pending;
+                    const isVerifiedStatus = v.status === "auto_verified" || v.status === "approved";
+                    const failureReasons: string[] = v.check_details?.failureReasons || [];
+
+                    return (
+                      <div
+                        key={v.id}
+                        className={s.overviewCard}
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "1rem",
+                          border:
+                            v.status === "pending"
+                              ? "1px solid rgba(245, 158, 11, 0.35)"
+                              : "1px solid rgba(255,255,255,0.08)",
+                        }}
+                      >
+                        {/* Header */}
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                            {v.user_photo_url ? (
+                              <img
+                                src={v.user_photo_url}
+                                alt="Profile"
+                                style={{
+                                  width: "52px",
+                                  height: "52px",
+                                  borderRadius: "50%",
+                                  objectFit: "cover",
+                                  border: "2px solid rgba(232, 58, 114, 0.5)",
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: "52px",
+                                  height: "52px",
+                                  borderRadius: "50%",
+                                  background: "#232738",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  fontSize: "1.4rem",
+                                }}
+                              >
+                                👤
+                              </div>
+                            )}
+                            <div>
+                              <div style={{ fontWeight: 800, fontSize: "1rem", color: "#ffffff" }}>
+                                {v.user?.first_name || "Unknown"} {v.user?.last_name || ""}
+                              </div>
+                              <div style={{ fontSize: "0.75rem", color: "#9ca3af" }}>{v.user?.email}</div>
+                              <div style={{ fontSize: "0.76rem", color: "#a78bfa", fontWeight: 600 }}>
+                                🎓 {v.university?.name || "University"} •{" "}
+                                <span style={{ color: v.user?.is_university_verified ? "#34d399" : "#fbbf24" }}>
+                                  User: {v.user?.is_university_verified ? "Verified" : "Unverified"}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <span
+                            style={{
+                              padding: "0.3rem 0.7rem",
+                              borderRadius: "9999px",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              background: badge.bg,
+                              color: badge.color,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+
+                        {/* ID Card Image Preview (Clickable to Zoom) */}
+                        <div
+                          style={{
+                            position: "relative",
+                            borderRadius: "12px",
+                            overflow: "hidden",
+                            border: "1px solid rgba(255,255,255,0.1)",
+                            background: "#090b10",
+                            cursor: v.signed_id_card_url ? "zoom-in" : "default",
+                          }}
+                          onClick={() => v.signed_id_card_url && setZoomedIdImage(v.signed_id_card_url)}
+                        >
+                          {v.signed_id_card_url ? (
+                            <img
+                              src={v.signed_id_card_url}
+                              alt="Uploaded Student ID Card"
+                              style={{ width: "100%", maxHeight: "230px", objectFit: "contain", display: "block" }}
+                            />
+                          ) : (
+                            <div style={{ padding: "1.5rem", textAlign: "center", color: "#6b7280", fontSize: "0.82rem" }}>
+                              {v.image_purged_at
+                                ? `🧹 ID card image auto-purged on ${new Date(v.image_purged_at).toLocaleDateString()} (roll # & audit metadata retained)`
+                                : "ID card image unavailable"}
+                            </div>
+                          )}
+                          {v.signed_id_card_url && (
+                            <span
+                              style={{
+                                position: "absolute",
+                                bottom: "8px",
+                                right: "8px",
+                                background: "rgba(0,0,0,0.72)",
+                                color: "#ffffff",
+                                padding: "0.2rem 0.55rem",
+                                borderRadius: "6px",
+                                fontSize: "0.68rem",
+                                fontWeight: 600,
+                              }}
+                            >
+                              🔍 Click to zoom
+                            </span>
+                          )}
+                        </div>
+
+                        {/* OCR & Barcode Extracted Details */}
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "1fr 1fr",
+                            gap: "0.5rem",
+                            background: "rgba(255,255,255,0.03)",
+                            padding: "0.75rem",
+                            borderRadius: "10px",
+                            fontSize: "0.78rem",
+                          }}
+                        >
+                          <div>
+                            <span style={{ color: "#9ca3af" }}>Barcode Roll #: </span>
+                            <strong style={{ color: v.check_barcode_valid ? "#34d399" : "#fbbf24" }}>
+                              {v.barcode_roll_number || "Not decoded"} {v.check_barcode_valid ? "✓" : "✗"}
+                            </strong>
+                          </div>
+                          <div>
+                            <span style={{ color: "#9ca3af" }}>OCR Name: </span>
+                            <strong style={{ color: v.check_name_matched ? "#34d399" : "#fbbf24" }}>
+                              {v.extracted_name || "Not read"} {v.check_name_matched ? "✓" : "✗"}
+                            </strong>
+                          </div>
+                          <div>
+                            <span style={{ color: "#9ca3af" }}>Valid Upto: </span>
+                            <strong style={{ color: v.check_not_expired ? "#34d399" : "#f87171" }}>
+                              {v.extracted_valid_upto || "Not read"} {v.check_not_expired ? "✓" : "✗"}
+                            </strong>
+                          </div>
+                          <div>
+                            <span style={{ color: "#9ca3af" }}>University OCR: </span>
+                            <strong style={{ color: v.check_university_matched ? "#34d399" : "#fbbf24" }}>
+                              {v.check_university_matched ? "Detected ✓" : "Not detected ✗"}
+                            </strong>
+                          </div>
+                          {v.extracted_course && (
+                            <div style={{ gridColumn: "1 / -1" }}>
+                              <span style={{ color: "#9ca3af" }}>Course: </span>
+                              <strong style={{ color: "#e5e7eb" }}>{v.extracted_course}</strong>
+                            </div>
+                          )}
+                          <div style={{ gridColumn: "1 / -1", color: "#6b7280", fontSize: "0.72rem" }}>
+                            Submitted: {new Date(v.created_at).toLocaleString()}
+                          </div>
+                        </div>
+
+                        {failureReasons.length > 0 && (
+                          <div
+                            style={{
+                              background: "rgba(245, 158, 11, 0.08)",
+                              border: "1px solid rgba(245, 158, 11, 0.25)",
+                              borderRadius: "8px",
+                              padding: "0.6rem 0.75rem",
+                              fontSize: "0.74rem",
+                              color: "#fde68a",
+                            }}
+                          >
+                            <strong>Auto-check notes:</strong>
+                            <ul style={{ margin: "0.25rem 0 0 1.1rem", padding: 0 }}>
+                              {failureReasons.map((reason, idx) => (
+                                <li key={idx}>{reason}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {v.admin_notes && (
+                          <div
+                            style={{
+                              background: "rgba(232, 58, 114, 0.08)",
+                              border: "1px solid rgba(232, 58, 114, 0.25)",
+                              borderRadius: "8px",
+                              padding: "0.55rem 0.75rem",
+                              fontSize: "0.75rem",
+                              color: "#fda4af",
+                            }}
+                          >
+                            <strong>Admin note:</strong> {v.admin_notes}
+                          </div>
+                        )}
+
+                        {/* Optional Raw OCR toggle */}
+                        {v.ocr_raw_text && (
+                          <div>
+                            <button
+                              type="button"
+                              className={s.smallActionBtn}
+                              style={{ fontSize: "0.72rem", padding: "0.25rem 0.6rem" }}
+                              onClick={() => setExpandedOcrId(expandedOcrId === v.id ? null : v.id)}
+                            >
+                              {expandedOcrId === v.id ? "Hide Raw OCR" : "Show Raw OCR Text"}
+                            </button>
+                            {expandedOcrId === v.id && (
+                              <pre
+                                style={{
+                                  marginTop: "0.5rem",
+                                  padding: "0.6rem",
+                                  background: "#090b10",
+                                  borderRadius: "8px",
+                                  fontSize: "0.7rem",
+                                  color: "#9ca3af",
+                                  whiteSpace: "pre-wrap",
+                                  maxHeight: "140px",
+                                  overflowY: "auto",
+                                }}
+                              >
+                                {v.ocr_raw_text}
+                              </pre>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Action Footer */}
+                        <div style={{ display: "flex", gap: "0.6rem", marginTop: "auto", paddingTop: "0.25rem" }}>
+                          {!isVerifiedStatus ? (
+                            <>
+                              <button
+                                type="button"
+                                className={s.smallActionBtn}
+                                style={{
+                                  flex: 1,
+                                  padding: "0.6rem 1rem",
+                                  fontWeight: 700,
+                                  background: "rgba(16, 185, 129, 0.16)",
+                                  border: "1px solid rgba(16, 185, 129, 0.4)",
+                                  color: "#34d399",
+                                }}
+                                onClick={() => {
+                                  setVerifAdminNotes("");
+                                  setVerifActionTarget({ verif: v, action: "approve" });
+                                }}
+                              >
+                                ✅ Approve &amp; Verify
+                              </button>
+                              {v.status === "pending" && (
+                                <button
+                                  type="button"
+                                  className={s.smallActionBtn}
+                                  style={{
+                                    flex: 1,
+                                    padding: "0.6rem 1rem",
+                                    fontWeight: 700,
+                                    background: "rgba(239, 68, 68, 0.14)",
+                                    border: "1px solid rgba(239, 68, 68, 0.35)",
+                                    color: "#f87171",
+                                  }}
+                                  onClick={() => {
+                                    setVerifAdminNotes("");
+                                    setVerifActionTarget({ verif: v, action: "reject" });
+                                  }}
+                                >
+                                  ❌ Reject
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className={s.smallActionBtn}
+                              style={{
+                                width: "100%",
+                                padding: "0.6rem 1rem",
+                                fontWeight: 700,
+                                background: "rgba(239, 68, 68, 0.14)",
+                                border: "1px solid rgba(239, 68, 68, 0.35)",
+                                color: "#fca5a5",
+                              }}
+                              onClick={() => {
+                                setVerifAdminNotes("");
+                                setVerifActionTarget({ verif: v, action: "revoke" });
+                              }}
+                            >
+                              🚫 Unverify / Revoke Campus Verification
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -901,7 +1370,10 @@ export default function AdminDashboardPage() {
                             </td>
                             <td>
                               <div style={{ fontWeight: 600 }}>{user.universities?.name || "Campus"}</div>
-                              <div style={{ fontSize: "0.72rem", color: "#9ca3af" }}>{user.universities?.city || ""}</div>
+                              <div style={{ fontSize: "0.72rem", color: user.is_university_verified ? "#34d399" : "#fbbf24" }}>
+                                {user.is_university_verified ? "✓ Verified" : "⏳ Unverified"}
+                                {user.universities?.city ? ` • ${user.universities.city}` : ""}
+                              </div>
                             </td>
                             <td>
                               <span className={s.walletBadge}>
@@ -1043,7 +1515,7 @@ export default function AdminDashboardPage() {
                               <span style={{ textTransform: "capitalize", fontWeight: 600 }}>{r.pref_gender}</span>{" "}
                               ({r.pref_age_min}–{r.pref_age_max} yrs)
                             </td>
-                            <td style={{ textTransform: "capitalize" }}>{r.scope}</td>
+                            <td>{formatScopeLabel(r.scope)}</td>
                             <td>
                               <span style={{ fontWeight: 700, color: "#34d399" }}>₹{r.fee_paid}</span> ({r.payment_method})
                             </td>
@@ -1203,6 +1675,135 @@ export default function AdminDashboardPage() {
           )}
         </main>
       </div>
+
+      {/* =========================================================================
+          MODAL: ID VERIFICATION ACTION CONFIRMATION (APPROVE / REJECT / REVOKE)
+          ========================================================================= */}
+      {verifActionTarget && (
+        <div className={s.modalBackdrop}>
+          <div className={s.modalBox} style={{ maxWidth: "500px" }}>
+            <h3 className={s.modalTitle}>
+              {verifActionTarget.action === "approve"
+                ? "Approve Campus ID Verification?"
+                : verifActionTarget.action === "revoke"
+                ? "Unverify / Revoke Student?"
+                : "Reject ID Verification?"}
+            </h3>
+            <p className={s.modalSubtitle}>
+              {verifActionTarget.action === "approve" ? (
+                <>
+                  This will verify <strong>{verifActionTarget.verif.user?.first_name}</strong> for{" "}
+                  <strong>{verifActionTarget.verif.university?.name}</strong>, unlock matching immediately, and notify them via email &amp; push.
+                </>
+              ) : verifActionTarget.action === "revoke" ? (
+                <>
+                  This will immediately set <strong>{verifActionTarget.verif.user?.first_name}</strong> back to{" "}
+                  <strong>Unverified</strong>. They will see the unverified banner on their dashboard and will need to submit a new ID card to match again.
+                </>
+              ) : (
+                <>
+                  This will reject <strong>{verifActionTarget.verif.user?.first_name}</strong>&apos;s ID submission and ask them to upload a clearer photo from their dashboard.
+                </>
+              )}
+            </p>
+
+            <div style={{ marginBottom: "1.25rem" }}>
+              <label className={s.inputLabel}>
+                {verifActionTarget.action === "approve"
+                  ? "Optional Internal Note"
+                  : "Reason shown to student (Recommended)"}
+              </label>
+              <input
+                type="text"
+                className={s.loginInput}
+                placeholder={
+                  verifActionTarget.action === "approve"
+                    ? "e.g. Verified manually against profile photo"
+                    : "e.g. Photo blurry / Name does not match / ID card expired"
+                }
+                value={verifAdminNotes}
+                onChange={(e) => setVerifAdminNotes(e.target.value)}
+              />
+            </div>
+
+            <div className={s.modalFooter}>
+              <button
+                type="button"
+                className={s.iconBtn}
+                onClick={() => setVerifActionTarget(null)}
+                disabled={verifActionLoading}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={s.loginBtn}
+                style={{
+                  width: "auto",
+                  padding: "0.7rem 1.5rem",
+                  background:
+                    verifActionTarget.action === "approve"
+                      ? "linear-gradient(135deg, #10b981, #059669)"
+                      : "linear-gradient(135deg, #ef4444, #b91c1c)",
+                }}
+                onClick={handleExecuteIdVerificationAction}
+                disabled={verifActionLoading}
+              >
+                {verifActionLoading
+                  ? "Updating..."
+                  : verifActionTarget.action === "approve"
+                  ? "Confirm Approval ✓"
+                  : verifActionTarget.action === "revoke"
+                  ? "Confirm Unverify"
+                  : "Confirm Rejection"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: ZOOMED ID CARD LIGHTBOX
+          ========================================================================= */}
+      {zoomedIdImage && (
+        <div
+          className={s.modalBackdrop}
+          onClick={() => setZoomedIdImage(null)}
+          style={{ cursor: "zoom-out" }}
+        >
+          <div
+            style={{
+              maxWidth: "92vw",
+              maxHeight: "90vh",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "0.75rem",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={zoomedIdImage}
+              alt="Zoomed Student ID Card"
+              style={{
+                maxWidth: "90vw",
+                maxHeight: "82vh",
+                objectFit: "contain",
+                borderRadius: "12px",
+                border: "1px solid rgba(255,255,255,0.2)",
+                boxShadow: "0 20px 50px rgba(0,0,0,0.7)",
+              }}
+            />
+            <button
+              type="button"
+              className={s.iconBtn}
+              onClick={() => setZoomedIdImage(null)}
+            >
+              Close Preview
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* =========================================================================
           MODAL: MANUAL MATCH CONFIRMATION

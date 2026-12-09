@@ -73,8 +73,11 @@ export async function GET(request: NextRequest) {
           first_name,
           last_name,
           is_suspended,
+          is_university_verified,
           universities (
-            city
+            city,
+            latitude,
+            longitude
           ),
           profiles (
             hobbies,
@@ -111,7 +114,7 @@ export async function GET(request: NextRequest) {
         if (matchedRequestIds.has(reqA.id)) continue;
 
         const userA = reqA.user as any;
-        if (!userA || userA.is_suspended) continue;
+        if (!userA || userA.is_suspended || !userA.is_university_verified) continue;
 
         const profileA = userA.profiles?.[0] || userA.profiles;
         const ageA = userA.date_of_birth ? calculateAge(userA.date_of_birth) : 0;
@@ -150,7 +153,7 @@ export async function GET(request: NextRequest) {
           if (reqB.user_id === reqA.user_id) continue;
 
           const userB = reqB.user as any;
-          if (!userB || userB.is_suspended) continue;
+          if (!userB || userB.is_suspended || !userB.is_university_verified) continue;
 
           const profileB = userB.profiles?.[0] || userB.profiles;
 
@@ -187,15 +190,45 @@ export async function GET(request: NextRequest) {
             continue;
           }
 
-          // Filter 5: Scope check (bidirectional)
-          if (reqA.scope === "university" || reqB.scope === "university") {
+          // Filter 5: 3-tier Scope check (bidirectional: stricter of the two scopes governs)
+          // Tiers: 'university' (own campus) < 'nearby' (same city or <= 30 km; legacy 'city') < 'all' (any verified campus)
+          const normalizeScope = (sc?: string) => (sc === "city" ? "nearby" : sc || "university");
+          const scopeA = normalizeScope(reqA.scope);
+          const scopeB = normalizeScope(reqB.scope);
+
+          if (scopeA === "university" || scopeB === "university") {
             if (userA.university_id !== userB.university_id) continue;
-          } else {
-            // Both are city-level
-            const cityA = userA.universities?.city;
-            const cityB = userB.universities?.city;
-            if (!cityA || !cityB || cityA !== cityB) continue;
+          } else if (scopeA === "nearby" || scopeB === "nearby") {
+            if (userA.university_id !== userB.university_id) {
+              const cityA = userA.universities?.city?.trim().toLowerCase();
+              const cityB = userB.universities?.city?.trim().toLowerCase();
+              const sameCity = Boolean(cityA && cityB && cityA === cityB);
+
+              const lat1 = userA.latitude ?? userA.universities?.latitude;
+              const lon1 = userA.longitude ?? userA.universities?.longitude;
+              const lat2 = userB.latitude ?? userB.universities?.latitude;
+              const lon2 = userB.longitude ?? userB.universities?.longitude;
+              const withinNearbyKm =
+                lat1 !== null &&
+                lat1 !== undefined &&
+                lon1 !== null &&
+                lon1 !== undefined &&
+                lat2 !== null &&
+                lat2 !== undefined &&
+                lon2 !== null &&
+                lon2 !== undefined
+                  ? getDistanceKm(
+                      parseFloat(lat1),
+                      parseFloat(lon1),
+                      parseFloat(lat2),
+                      parseFloat(lon2)
+                    ) <= 30
+                  : false;
+
+              if (!sameCity && !withinNearbyKm) continue;
+            }
           }
+          // If both chose 'all', any verified university pair passes Filter 5!
 
           // Filter 6: Not previously matched
           if (matchedUserIdsA.has(reqB.user_id)) continue;

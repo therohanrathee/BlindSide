@@ -510,6 +510,17 @@
   text-align: center;
 }
 
+.onbPending {
+  padding: 0.85rem 1rem;
+  background: hsla(38, 92%, 55%, 0.1);
+  border: 1px solid hsla(38, 92%, 55%, 0.28);
+  color: var(--warning);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  text-align: center;
+  line-height: 1.5;
+}
+
 /* Location card */
 .locationCard {
   border: 1px solid var(--border);
