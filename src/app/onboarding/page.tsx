@@ -539,29 +539,24 @@ function OnboardingContent() {
     );
   };
 
-  const requestApproximateLocation = async () => {
+  const handleSkipLocation = async () => {
     setIsFetchingFallback(true);
     setLocationError("");
+    setActionError("");
+    let fallbackLat = 28.6139;
+    let fallbackLon = 77.2090;
     try {
       const res = await fetch("/api/location/ip");
       const data = await res.json();
       if (data.success && data.lat && data.lon) {
-        setLat(data.lat);
-        setLon(data.lon);
-        setLocationStatus("granted");
-        setLocationError("Using estimated location. Your matches may be less accurate.");
-      } else {
-        setLat(28.6139);
-        setLon(77.2090);
-        setLocationStatus("granted");
+        fallbackLat = data.lat;
+        fallbackLon = data.lon;
       }
-    } catch (e) {
-      setLat(28.6139);
-      setLon(77.2090);
-      setLocationStatus("granted");
-    } finally {
-      setIsFetchingFallback(false);
+    } catch {
+      // Fallback coordinates already set
     }
+    await handleCompleteOnboarding({ lat: fallbackLat, lon: fallbackLon });
+    setIsFetchingFallback(false);
   };
 
   const handleMockLocation = () => {
@@ -624,10 +619,13 @@ function OnboardingContent() {
   };
 
   // 7. Master Onboarding Submission
-  const handleCompleteOnboarding = async () => {
+  const handleCompleteOnboarding = async (overrideCoords?: { lat: number; lon: number }) => {
     setActionError("");
 
-    if (locationStatus !== "granted" || !lat || !lon) {
+    const finalLat = overrideCoords ? overrideCoords.lat : lat;
+    const finalLon = overrideCoords ? overrideCoords.lon : lon;
+
+    if (!overrideCoords && (locationStatus !== "granted" || !finalLat || !finalLon)) {
       setActionError("Please authorize location access to verify campus match proximity.");
       return;
     }
@@ -656,8 +654,8 @@ function OnboardingContent() {
         hobbies: selectedHobbies,
         universityId: selectedUniId,
         universityEmail: uniEmail,
-        latitude: lat,
-        longitude: lon,
+        latitude: finalLat,
+        longitude: finalLon,
         deviceOs: detectDeviceOS(),
         dietary,
         drinking,
@@ -1184,10 +1182,10 @@ function OnboardingContent() {
                   <button
                     type="button"
                     className={s.locationFallbackBtn}
-                    onClick={requestApproximateLocation}
-                    disabled={isFetchingFallback}
+                    onClick={handleSkipLocation}
+                    disabled={isFetchingFallback || submitting}
                   >
-                    {isFetchingFallback ? "Skipping..." : "Skip"}
+                    {isFetchingFallback || submitting ? "Continuing..." : "Skip"}
                   </button>
                 )}
 
@@ -1246,7 +1244,7 @@ function OnboardingContent() {
                 <button
                   type="button"
                   className="btn btn-primary btn-pill"
-                  onClick={handleCompleteOnboarding}
+                  onClick={() => handleCompleteOnboarding()}
                   disabled={submitting || locationStatus !== "granted"}
                 >
                   {submitting ? "Finalizing Account..." : "Complete Setup ✓"}
