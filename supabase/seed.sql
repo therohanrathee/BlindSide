@@ -23,6 +23,17 @@ insert into public.universities (
     '{}'::text[],
     28.271900,
     77.068500
+  ),
+  (
+    'Sushant University',
+    'sushantuniversity.edu.in',
+    'Gurugram',
+    'Haryana',
+    'email_otp',
+    null,
+    '{}'::text[],
+    28.431200,
+    77.112500
   )
 on conflict (email_domain) do nothing;
 

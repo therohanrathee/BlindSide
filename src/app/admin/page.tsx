@@ -110,6 +110,9 @@ export default function AdminDashboardPage() {
   const [reports, setReports] = useState<any[]>([]);
   const [universities, setUniversities] = useState<any[]>([]);
   const [idVerifications, setIdVerifications] = useState<any[]>([]);
+  const [paidPayments, setPaidPayments] = useState<any[]>([]);
+  const [promoCredits, setPromoCredits] = useState<any[]>([]);
+  const [revenuePeriod, setRevenuePeriod] = useState<"all" | "this_month" | "last_month" | "30d" | "7d">("all");
 
   // ID Verification Queue State
   const [verifFilter, setVerifFilter] = useState<"all" | "pending" | "auto_verified" | "approved" | "rejected">("all");
@@ -195,6 +198,8 @@ export default function AdminDashboardPage() {
         setReports(json.reports || []);
         setUniversities(json.universities || []);
         setIdVerifications(json.idVerifications || []);
+        setPaidPayments(json.paidPayments || []);
+        setPromoCredits(json.promoCredits || []);
       }
     } catch (err) {
       console.error("Failed to load admin data:", err);
@@ -498,6 +503,170 @@ export default function AdminDashboardPage() {
       return matchSearch && matchStatus;
     });
   }, [idVerifications, verifSearch, verifFilter]);
+
+  // University-Wise Real Paid Revenue & 50% Partner Commission Breakdown
+  const universityRevenueReport = useMemo(() => {
+    const now = new Date();
+    let startMs = 0;
+    let endMs = Infinity;
+
+    if (revenuePeriod === "this_month") {
+      startMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    } else if (revenuePeriod === "last_month") {
+      startMs = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+      endMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    } else if (revenuePeriod === "30d") {
+      startMs = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+    } else if (revenuePeriod === "7d") {
+      startMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+    }
+
+    const inPeriod = (iso?: string) => {
+      if (!iso) return false;
+      const t = new Date(iso).getTime();
+      return t >= startMs && t < endMs;
+    };
+
+    const filteredPayments = paidPayments.filter((p) => inPeriod(p.created_at));
+    const filteredPromos = promoCredits.filter((c) => inPeriod(c.created_at));
+
+    type UniRevRow = {
+      id: string;
+      name: string;
+      city: string;
+      userCount: number;
+      payingUsersCount: number;
+      txCount: number;
+      directRevenue: number;
+      topupRevenue: number;
+      paidRevenue: number;
+      promoExcluded: number;
+      partnerCommission: number;
+      blindSideNet: number;
+    };
+
+    const buildRow = (id: string, name: string, city: string, matchUniId: string | null): UniRevRow => {
+      const uniPayments = filteredPayments.filter((p) => (p.university_id || null) === matchUniId);
+      const uniPromos = filteredPromos.filter((c) => (c.university_id || null) === matchUniId);
+      const userCount = users.filter((u) => (u.university_id || null) === matchUniId).length;
+      const payingUsersSet = new Set(uniPayments.map((p) => p.user_id).filter(Boolean));
+      const directRevenue = uniPayments
+        .filter((p) => p.purpose === "match_payment")
+        .reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const topupRevenue = uniPayments
+        .filter((p) => p.purpose === "wallet_topup")
+        .reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const paidRevenue = Math.round((directRevenue + topupRevenue) * 100) / 100;
+      const promoExcluded =
+        Math.round(uniPromos.reduce((acc, c) => acc + (Number(c.amount) || 0), 0) * 100) / 100;
+      const partnerCommission = Math.round(paidRevenue * 0.5 * 100) / 100;
+      const blindSideNet = Math.round((paidRevenue - partnerCommission) * 100) / 100;
+
+      return {
+        id,
+        name,
+        city,
+        userCount,
+        payingUsersCount: payingUsersSet.size,
+        txCount: uniPayments.length,
+        directRevenue: Math.round(directRevenue * 100) / 100,
+        topupRevenue: Math.round(topupRevenue * 100) / 100,
+        paidRevenue,
+        promoExcluded,
+        partnerCommission,
+        blindSideNet,
+      };
+    };
+
+    const rows: UniRevRow[] = universities.map((uni) =>
+      buildRow(uni.id, uni.name, uni.city || "", uni.id)
+    );
+
+    const unassignedPayments = filteredPayments.filter((p) => !p.university_id);
+    const unassignedPromos = filteredPromos.filter((c) => !c.university_id);
+    if (unassignedPayments.length > 0 || unassignedPromos.length > 0) {
+      rows.push(buildRow("__unassigned__", "Unassigned / No Campus", "—", null));
+    }
+
+    rows.sort((a, b) => b.paidRevenue - a.paidRevenue || b.userCount - a.userCount);
+
+    const totals = rows.reduce(
+      (acc, r) => ({
+        userCount: acc.userCount + r.userCount,
+        payingUsersCount: acc.payingUsersCount + r.payingUsersCount,
+        txCount: acc.txCount + r.txCount,
+        paidRevenue: Math.round((acc.paidRevenue + r.paidRevenue) * 100) / 100,
+        promoExcluded: Math.round((acc.promoExcluded + r.promoExcluded) * 100) / 100,
+        partnerCommission: Math.round((acc.partnerCommission + r.partnerCommission) * 100) / 100,
+        blindSideNet: Math.round((acc.blindSideNet + r.blindSideNet) * 100) / 100,
+      }),
+      {
+        userCount: 0,
+        payingUsersCount: 0,
+        txCount: 0,
+        paidRevenue: 0,
+        promoExcluded: 0,
+        partnerCommission: 0,
+        blindSideNet: 0,
+      }
+    );
+
+    return { rows, totals };
+  }, [universities, users, paidPayments, promoCredits, revenuePeriod]);
+
+  const handleExportRevenueCsv = () => {
+    const header = [
+      "University",
+      "City",
+      "Total Students",
+      "Paying Students",
+      "Paid Transactions",
+      "Direct Match Paid (INR)",
+      "Wallet Top-Up Paid (INR)",
+      "Total Real Paid Revenue (INR)",
+      "Promo & Admin Credits Excluded (INR)",
+      "Partner Commission 50% (INR)",
+      "BlindSide Net 50% (INR)",
+    ];
+    const lines = [
+      header.join(","),
+      ...universityRevenueReport.rows.map((r) =>
+        [
+          `"${r.name.replace(/"/g, '""')}"`,
+          `"${r.city.replace(/"/g, '""')}"`,
+          r.userCount,
+          r.payingUsersCount,
+          r.txCount,
+          r.directRevenue.toFixed(2),
+          r.topupRevenue.toFixed(2),
+          r.paidRevenue.toFixed(2),
+          r.promoExcluded.toFixed(2),
+          r.partnerCommission.toFixed(2),
+          r.blindSideNet.toFixed(2),
+        ].join(",")
+      ),
+      [
+        '"TOTAL"',
+        '""',
+        universityRevenueReport.totals.userCount,
+        universityRevenueReport.totals.payingUsersCount,
+        universityRevenueReport.totals.txCount,
+        "",
+        "",
+        universityRevenueReport.totals.paidRevenue.toFixed(2),
+        universityRevenueReport.totals.promoExcluded.toFixed(2),
+        universityRevenueReport.totals.partnerCommission.toFixed(2),
+        universityRevenueReport.totals.blindSideNet.toFixed(2),
+      ].join(","),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `blindside-partner-revenue-${revenuePeriod}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Filtered Users
   const filteredUsers = useMemo(() => {
@@ -1275,6 +1444,159 @@ export default function AdminDashboardPage() {
                       );
                     })}
                   </div>
+                </div>
+              </div>
+
+              {/* University-Wise Paid Revenue & 50% Partner Commission Split */}
+              <div className={s.overviewCard} style={{ marginTop: "1.5rem" }}>
+                <div
+                  className={s.cardTitle}
+                  style={{ flexWrap: "wrap", gap: "0.75rem", marginBottom: "1rem" }}
+                >
+                  <div>
+                    <span style={{ display: "block" }}>💰 University Revenue &amp; 50% Partner Commission Split</span>
+                    <span style={{ fontSize: "0.76rem", color: "#9ca3af", fontWeight: 400 }}>
+                      Real Razorpay revenue only (settled paid transactions). Promotional drops &amp; admin credits are strictly excluded.
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "center" }}>
+                    {([
+                      { key: "all", label: "All Time" },
+                      { key: "this_month", label: "This Month" },
+                      { key: "last_month", label: "Last Month" },
+                      { key: "30d", label: "30 Days" },
+                      { key: "7d", label: "7 Days" },
+                    ] as const).map((p) => (
+                      <button
+                        key={p.key}
+                        type="button"
+                        className={s.smallActionBtn}
+                        onClick={() => setRevenuePeriod(p.key)}
+                        style={{
+                          padding: "0.4rem 0.75rem",
+                          fontSize: "0.74rem",
+                          fontWeight: 700,
+                          background:
+                            revenuePeriod === p.key
+                              ? "linear-gradient(135deg, #e83a72, #7c5ce8)"
+                              : "rgba(255,255,255,0.05)",
+                          color: revenuePeriod === p.key ? "#ffffff" : "#cbd5e1",
+                          border:
+                            revenuePeriod === p.key
+                              ? "1px solid transparent"
+                              : "1px solid rgba(255,255,255,0.1)",
+                        }}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={s.smallActionBtn}
+                      onClick={handleExportRevenueCsv}
+                      style={{
+                        padding: "0.4rem 0.8rem",
+                        fontSize: "0.74rem",
+                        fontWeight: 700,
+                        background: "rgba(16, 185, 129, 0.14)",
+                        border: "1px solid rgba(16, 185, 129, 0.35)",
+                        color: "#34d399",
+                      }}
+                    >
+                      ⬇ Export CSV
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ overflowX: "auto" }}>
+                  <table className={s.dataTable}>
+                    <thead>
+                      <tr>
+                        <th>University</th>
+                        <th>Paying Students</th>
+                        <th>Real Paid Revenue</th>
+                        <th>Promo Credits (Excl.)</th>
+                        <th>Partner Payout (50%)</th>
+                        <th>BlindSide Net (50%)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {universityRevenueReport.rows.map((row) => (
+                        <tr key={row.id}>
+                          <td>
+                            <div style={{ fontWeight: 700, color: "#ffffff" }}>{row.name}</div>
+                            <div style={{ fontSize: "0.72rem", color: "#9ca3af" }}>
+                              {row.city} • {row.userCount} total users
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{row.payingUsersCount} students</div>
+                            <div style={{ fontSize: "0.72rem", color: "#9ca3af" }}>
+                              {row.txCount} paid txns
+                              {row.topupRevenue > 0 ? ` (₹${row.directRevenue} direct + ₹${row.topupRevenue} top-up)` : ""}
+                            </div>
+                          </td>
+                          <td>
+                            <span style={{ fontWeight: 800, color: "#10b981", fontSize: "0.95rem" }}>
+                              ₹{row.paidRevenue.toFixed(2)}
+                            </span>
+                          </td>
+                          <td>
+                            <span style={{ color: "#fbbf24", fontSize: "0.85rem", fontWeight: 600 }}>
+                              ₹{row.promoExcluded.toFixed(2)}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              style={{
+                                fontWeight: 800,
+                                color: "#f472b6",
+                                fontSize: "0.95rem",
+                                background: "rgba(232, 58, 114, 0.12)",
+                                padding: "0.25rem 0.6rem",
+                                borderRadius: "9999px",
+                                display: "inline-block",
+                              }}
+                            >
+                              ₹{row.partnerCommission.toFixed(2)}
+                            </span>
+                          </td>
+                          <td>
+                            <span style={{ fontWeight: 700, color: "#34d399", fontSize: "0.92rem" }}>
+                              ₹{row.blindSideNet.toFixed(2)}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                      {/* Totals Footer Row */}
+                      <tr style={{ background: "rgba(255,255,255,0.04)", borderTop: "2px solid rgba(255,255,255,0.12)" }}>
+                        <td>
+                          <div style={{ fontWeight: 800, color: "#ffffff" }}>TOTAL (Selected Period)</div>
+                          <div style={{ fontSize: "0.72rem", color: "#9ca3af" }}>
+                            {universityRevenueReport.totals.userCount} total users
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{universityRevenueReport.totals.payingUsersCount} students</div>
+                          <div style={{ fontSize: "0.72rem", color: "#9ca3af" }}>
+                            {universityRevenueReport.totals.txCount} paid txns
+                          </div>
+                        </td>
+                        <td style={{ fontWeight: 900, color: "#10b981", fontSize: "1rem" }}>
+                          ₹{universityRevenueReport.totals.paidRevenue.toFixed(2)}
+                        </td>
+                        <td style={{ fontWeight: 700, color: "#fbbf24", fontSize: "0.88rem" }}>
+                          ₹{universityRevenueReport.totals.promoExcluded.toFixed(2)}
+                        </td>
+                        <td style={{ fontWeight: 900, color: "#f472b6", fontSize: "1rem" }}>
+                          ₹{universityRevenueReport.totals.partnerCommission.toFixed(2)}
+                        </td>
+                        <td style={{ fontWeight: 900, color: "#34d399", fontSize: "1rem" }}>
+                          ₹{universityRevenueReport.totals.blindSideNet.toFixed(2)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>

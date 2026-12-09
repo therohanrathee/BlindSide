@@ -331,23 +331,78 @@ export async function GET(request: NextRequest) {
       0
     );
 
-    // 7.1 Real Money Collected via Razorpay
+    // 7.1 Real Money Collected via Razorpay (per-user / per-university attribution)
     let totalRazorpayRevenue = 0;
     let razorpaySuccessCount = 0;
     let fetchedFromRazorpayApi = false;
 
-    // Fetch DB payments with status = 'paid'
+    const userUniMap: Record<string, string | null> = {};
+    enrichedUsers.forEach((u) => {
+      userUniMap[u.id] = u.university_id || null;
+    });
+
+    // Fetch DB payments with status = 'paid' (strictly real Razorpay money, NEVER promo/admin credits)
     let dbPaidRevenue = 0;
     let dbPaidCount = 0;
+    let paidPayments: Array<{
+      id: string;
+      user_id: string;
+      university_id: string | null;
+      amount: number;
+      purpose: string;
+      created_at: string;
+    }> = [];
     try {
       const { data: dbPayments } = await supabase
         .from("payments")
-        .select("amount, status");
-      const paidList = (dbPayments || []).filter((p: any) => p.status === "paid");
-      dbPaidCount = paidList.length;
-      dbPaidRevenue = paidList.reduce((acc: number, p: any) => acc + (parseFloat(p.amount) || 0), 0);
+        .select("id, user_id, amount, purpose, status, created_at")
+        .eq("status", "paid")
+        .order("created_at", { ascending: false });
+
+      paidPayments = (dbPayments || []).map((p: any) => ({
+        id: p.id,
+        user_id: p.user_id,
+        university_id: userUniMap[p.user_id] ?? null,
+        amount: parseFloat(p.amount) || 0,
+        purpose: p.purpose || "match_payment",
+        created_at: p.created_at,
+      }));
+      dbPaidCount = paidPayments.length;
+      dbPaidRevenue = paidPayments.reduce((acc, p) => acc + p.amount, 0);
     } catch (dbErr) {
       console.warn("Could not fetch DB payments:", dbErr);
+    }
+
+    // Fetch promotional & manual admin credits separately (strictly EXCLUDED from partner commission)
+    let promoCredits: Array<{
+      id: string;
+      user_id: string | null;
+      university_id: string | null;
+      amount: number;
+      category: string;
+      created_at: string;
+    }> = [];
+    try {
+      const { data: promoTxs } = await supabase
+        .from("wallet_transactions")
+        .select("id, amount, category, created_at, wallets ( user_id )")
+        .in("category", ["promo_credit", "admin_credit"])
+        .eq("direction", "credit")
+        .order("created_at", { ascending: false });
+
+      promoCredits = (promoTxs || []).map((t: any) => {
+        const uid = (t.wallets as any)?.user_id || null;
+        return {
+          id: t.id,
+          user_id: uid,
+          university_id: uid ? (userUniMap[uid] ?? null) : null,
+          amount: parseFloat(t.amount) || 0,
+          category: t.category,
+          created_at: t.created_at,
+        };
+      });
+    } catch (promoErr) {
+      console.warn("Could not fetch promotional credit ledger rows:", promoErr);
     }
 
     // Try fetching from Razorpay API directly to reconcile gateway settlements
@@ -420,6 +475,8 @@ export async function GET(request: NextRequest) {
       reports: reports || [],
       universities: universities || [],
       idVerifications: enrichedIdVerifications,
+      paidPayments,
+      promoCredits,
     });
   } catch (err: any) {
     console.error("Admin data fetch error:", err);
