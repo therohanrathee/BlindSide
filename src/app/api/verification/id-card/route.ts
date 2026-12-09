@@ -54,16 +54,6 @@ export async function GET() {
         university_id,
         id_card_image_path,
         status,
-        barcode_roll_number,
-        extracted_name,
-        extracted_course,
-        extracted_valid_upto,
-        extracted_enrollment_code,
-        check_name_matched,
-        check_barcode_valid,
-        check_not_expired,
-        check_university_matched,
-        check_details,
         admin_notes,
         reviewed_at,
         created_at,
@@ -321,15 +311,14 @@ export async function POST(request: NextRequest) {
       success: true,
       autoVerified: finalAutoVerify,
       status: newStatus,
-      verification: inserted,
-      evaluation: {
-        ...evaluation,
-        shouldAutoVerify: finalAutoVerify,
-        failureReasons,
+      verification: {
+        id: inserted.id,
+        status: inserted.status,
+        created_at: inserted.created_at,
       },
       message: finalAutoVerify
-        ? `ID card verified instantly for ${uni.name}!`
-        : "ID card submitted for admin verification. You can continue setup and track status on your dashboard.",
+        ? `ID card verified for ${uni.name}!`
+        : "ID card submitted for review. You can continue setup and track your status on the dashboard.",
     });
   } catch (err: unknown) {
     console.error("Error in POST /api/verification/id-card:", err);

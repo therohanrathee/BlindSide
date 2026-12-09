@@ -142,7 +142,7 @@ export async function scanIdCardImage(
   file: File,
   onProgress?: (stage: string, pct: number) => void
 ): Promise<ScannedIdCardResult> {
-  onProgress?.("Preparing ID card image...", 10);
+  onProgress?.("Preparing image...", 10);
 
   const img = await loadImageFromFile(file);
 
@@ -167,11 +167,11 @@ export async function scanIdCardImage(
   const previewDataUrl = canvas.toDataURL("image/jpeg", 0.78);
 
   // Step 1: 1D Barcode Scan (uses high-res canvas for best bar accuracy)
-  onProgress?.("Scanning ID barcode...", 30);
+  onProgress?.("Scanning...", 30);
   const barcodeResult = await decodeBarcodeFromCanvas(canvas, scanBlob);
 
   // Step 2: OCR with Tesseract.js
-  onProgress?.("Reading ID card details (OCR)...", 45);
+  onProgress?.("Scanning...", 45);
   let ocrRawText = "";
   let ocrConfidence = 0;
 
@@ -180,7 +180,9 @@ export async function scanIdCardImage(
     const worker = await createWorker("eng", 1, {
       logger: (m) => {
         if (m.status === "recognizing text" && typeof m.progress === "number") {
-          onProgress?.("Reading ID card details (OCR)...", Math.round(45 + m.progress * 50));
+          const pct = Math.round(45 + m.progress * 43);
+          const label = pct < 60 ? "Scanning..." : pct < 82 ? "Verifying..." : "Almost there...";
+          onProgress?.(label, pct);
         }
       },
     });
@@ -196,7 +198,7 @@ export async function scanIdCardImage(
   }
 
   // Step 3: Produce a smaller storage-optimized JPEG (max 1200px, quality 0.72 -> ~80-150 KB)
-  onProgress?.("Compressing ID card for upload...", 96);
+  onProgress?.("Almost there...", 92);
   const UPLOAD_MAX_DIM = 1200;
   let uploadW = width;
   let uploadH = height;
@@ -215,7 +217,7 @@ export async function scanIdCardImage(
     compressedBlob = await canvasToBlob(uploadCanvas, 0.72);
   }
 
-  onProgress?.("Verifying extracted details...", 99);
+  onProgress?.("Almost there...", 99);
 
   return {
     compressedBlob,

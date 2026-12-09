@@ -5247,29 +5247,11 @@ export default function DashboardPage() {
                   />
                 )}
 
-                <div className={s.verifDetailsGrid}>
+                <div className={s.verifDetailsGrid} style={{ gridTemplateColumns: "1fr" }}>
                   <div>
-                    <span className={s.verifDetailLabel}>Submitted</span>
+                    <span className={s.verifDetailLabel}>Submitted On</span>
                     <span className={s.verifDetailVal}>
                       {new Date(latestIdVerification.created_at).toLocaleString()}
-                    </span>
-                  </div>
-                  <div>
-                    <span className={s.verifDetailLabel}>Roll / Barcode #</span>
-                    <span className={s.verifDetailVal}>
-                      {latestIdVerification.barcode_roll_number || "Not decoded"}
-                    </span>
-                  </div>
-                  <div>
-                    <span className={s.verifDetailLabel}>Detected Name</span>
-                    <span className={s.verifDetailVal}>
-                      {latestIdVerification.extracted_name || "Pending review"}
-                    </span>
-                  </div>
-                  <div>
-                    <span className={s.verifDetailLabel}>Valid Upto</span>
-                    <span className={s.verifDetailVal}>
-                      {latestIdVerification.extracted_valid_upto || "Pending review"}
                     </span>
                   </div>
                 </div>
@@ -5305,7 +5287,7 @@ export default function DashboardPage() {
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }}>
                 <p className={s.modalSubtitle} style={{ margin: 0 }}>
-                  Upload a clear photo of your valid <strong>{universityName}</strong> student ID card. If OCR &amp; barcode checks pass, you&apos;ll be verified instantly — otherwise our team will review it shortly.
+                  Upload a clear photo of your valid <strong>{universityName}</strong> student ID card. Most cards verify automatically — otherwise our team will review it shortly.
                 </p>
 
                 {idVerifError && (

@@ -249,3 +249,114 @@
   text-align: center;
   line-height: 1.45;
 }
+
+/* Photo Guide Infographic */
+.guideContainer {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-hover);
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.guideHeader {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.guideGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+@media (max-width: 420px) {
+  .guideGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.guidePanel {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  padding: 0.6rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.3rem;
+}
+
+.guidePanelGood {
+  border-color: hsla(150, 60%, 45%, 0.3);
+}
+
+.guidePanelBad {
+  border-color: hsla(0, 72%, 55%, 0.28);
+}
+
+.guideSvgWrap {
+  width: 100%;
+  max-width: 155px;
+}
+
+.guideSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.guideCaptionGood {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--success);
+}
+
+.guideCaptionBad {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--error);
+}
+
+.guideSub {
+  font-size: 0.67rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+/* Retake Tips Box */
+.tipsBox {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.tipsHeading {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-primary);
+}
+
+.tipsList {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}

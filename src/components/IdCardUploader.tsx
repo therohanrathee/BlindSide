@@ -53,6 +53,83 @@ function CardIcon() {
   );
 }
 
+function PhotoGuideInfographic() {
+  return (
+    <div className={styles.guideContainer} aria-label="How to photograph your student ID card">
+      <div className={styles.guideHeader}>How to take a clear ID photo</div>
+      <div className={styles.guideGrid}>
+        {/* Good Example */}
+        <div className={`${styles.guidePanel} ${styles.guidePanelGood}`}>
+          <div className={styles.guideSvgWrap}>
+            <svg viewBox="0 0 160 100" className={styles.guideSvg} aria-hidden="true">
+              {/* Viewfinder corners */}
+              <path d="M14 24 V14 H24 M136 14 H146 V24 M146 76 V86 H136 M24 86 H14 V76" fill="none" stroke="var(--success)" strokeWidth="2.2" strokeLinecap="round" />
+              {/* Flat, straight ID Card */}
+              <rect x="24" y="21" width="112" height="58" rx="6" fill="var(--bg-surface)" stroke="var(--border-hover)" strokeWidth="1.4" />
+              {/* Card top banner */}
+              <rect x="24" y="21" width="112" height="13" rx="5" fill="hsla(340, 82%, 55%, 0.22)" />
+              <line x1="46" y1="27.5" x2="118" y2="27.5" stroke="var(--text-primary)" strokeWidth="2.5" strokeLinecap="round" opacity="0.8" />
+              {/* Avatar box */}
+              <rect x="31" y="40" width="22" height="26" rx="3" fill="var(--bg-surface-hover)" stroke="var(--border)" strokeWidth="1" />
+              <circle cx="42" cy="49" r="4" fill="var(--text-muted)" />
+              <path d="M35.5 62 C36.5 57.5 47.5 57.5 48.5 62" fill="var(--text-muted)" />
+              {/* Clear text lines */}
+              <line x1="60" y1="43" x2="122" y2="43" stroke="var(--text-primary)" strokeWidth="2.2" strokeLinecap="round" opacity="0.75" />
+              <line x1="60" y1="50" x2="108" y2="50" stroke="var(--text-secondary)" strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
+              <line x1="60" y1="57" x2="98" y2="57" stroke="var(--text-secondary)" strokeWidth="1.8" strokeLinecap="round" opacity="0.6" />
+              {/* Crisp barcode bars */}
+              <g stroke="var(--text-primary)" strokeWidth="1.5" opacity="0.8">
+                <line x1="62" y1="64" x2="62" y2="73" />
+                <line x1="66" y1="64" x2="66" y2="73" />
+                <line x1="69" y1="64" x2="69" y2="73" strokeWidth="2.2" />
+                <line x1="74" y1="64" x2="74" y2="73" />
+                <line x1="78" y1="64" x2="78" y2="73" strokeWidth="2" />
+                <line x1="83" y1="64" x2="83" y2="73" />
+                <line x1="87" y1="64" x2="87" y2="73" />
+                <line x1="91" y1="64" x2="91" y2="73" strokeWidth="2.2" />
+                <line x1="96" y1="64" x2="96" y2="73" />
+                <line x1="100" y1="64" x2="100" y2="73" />
+                <line x1="104" y1="64" x2="104" y2="73" strokeWidth="2" />
+                <line x1="109" y1="64" x2="109" y2="73" />
+              </g>
+              {/* Check badge */}
+              <circle cx="139" cy="21" r="9" fill="var(--success)" />
+              <path d="M135 21 L138 24 L143.5 18" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <div className={styles.guideCaptionGood}>✓ Flat &amp; straight-on</div>
+          <div className={styles.guideSub}>Full card inside frame, bright even light</div>
+        </div>
+
+        {/* Bad Example */}
+        <div className={`${styles.guidePanel} ${styles.guidePanelBad}`}>
+          <div className={styles.guideSvgWrap}>
+            <svg viewBox="0 0 160 100" className={styles.guideSvg} aria-hidden="true">
+              {/* Tilted / Skewed Card */}
+              <g transform="rotate(-11 80 54)">
+                <rect x="26" y="24" width="110" height="56" rx="6" fill="var(--bg-surface)" stroke="var(--border-hover)" strokeWidth="1.4" opacity="0.85" />
+                <rect x="26" y="24" width="110" height="12" rx="5" fill="hsla(38, 92%, 55%, 0.2)" />
+                <rect x="33" y="42" width="20" height="24" rx="3" fill="var(--bg-surface-hover)" />
+                <line x1="60" y1="45" x2="118" y2="45" stroke="var(--text-muted)" strokeWidth="2" strokeLinecap="round" opacity="0.5" />
+                <line x1="60" y1="53" x2="102" y2="53" stroke="var(--text-muted)" strokeWidth="1.8" strokeLinecap="round" opacity="0.45" />
+                <line x1="60" y1="65" x2="112" y2="65" stroke="var(--text-muted)" strokeWidth="4" strokeDasharray="3 4" opacity="0.35" />
+                {/* Glare flash streak across card */}
+                <polygon points="68,24 94,24 72,80 46,80" fill="rgba(255,255,255,0.28)" />
+                <circle cx="80" cy="46" r="10" fill="rgba(255,255,255,0.35)" />
+              </g>
+              {/* X badge */}
+              <circle cx="139" cy="21" r="9" fill="var(--error)" />
+              <path d="M135.5 17.5 L142.5 24.5 M142.5 17.5 L135.5 24.5" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={styles.guideCaptionBad}>✕ Tilted or glaring</div>
+          <div className={styles.guideSub}>Avoid flash reflections, angle tilt &amp; shadows</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function IdCardUploader({
   userId,
   university,
@@ -100,7 +177,7 @@ export default function IdCardUploader({
     setPreviewEval(null);
     setScanning(true);
     setScanProgress(8);
-    setScanStage("Preparing ID card image...");
+    setScanStage("Preparing image...");
 
     try {
       const scanResult = await scanIdCardImage(file, (stage, pct) => {
@@ -191,29 +268,31 @@ export default function IdCardUploader({
       />
 
       {!scanning && !scanned && (
-        <button
-          type="button"
-          className={styles.dropzone}
-          onClick={() => fileInputRef.current?.click()}
-          disabled={disabled}
-        >
-          <div className={styles.dropzoneIcon}>
-            <CardIcon />
-          </div>
-          <div className={styles.dropzoneTitle}>
-            Upload your {university.name} ID Card
-          </div>
-          <p className={styles.dropzoneHint}>
-            Lay your physical ID card flat in bright light with your name, barcode, and
-            &ldquo;Valid Upto&rdquo; date clearly visible for instant verification.
-          </p>
-        </button>
+        <>
+          <PhotoGuideInfographic />
+          <button
+            type="button"
+            className={styles.dropzone}
+            onClick={() => fileInputRef.current?.click()}
+            disabled={disabled}
+          >
+            <div className={styles.dropzoneIcon}>
+              <CardIcon />
+            </div>
+            <div className={styles.dropzoneTitle}>
+              Upload your {university.name} ID Card
+            </div>
+            <p className={styles.dropzoneHint}>
+              Take a straight-on photo of your physical ID card in bright, even lighting.
+            </p>
+          </button>
+        </>
       )}
 
       {scanning && (
         <div className={styles.scanningCard}>
           <div className={styles.scanningHeader}>
-            <span>{scanStage || "Scanning ID card..."}</span>
+            <span>{scanStage || "Scanning..."}</span>
             <span>{scanProgress}%</span>
           </div>
           <div className={styles.scanProgressTrack}>
@@ -235,11 +314,7 @@ export default function IdCardUploader({
             />
             <div className={styles.previewMeta}>
               <div className={styles.previewTitle}>{university.name}</div>
-              <div className={styles.previewSub}>
-                {previewEval.extractedCourse
-                  ? previewEval.extractedCourse
-                  : "ID card ready to submit"}
-              </div>
+              <div className={styles.previewSub}>Student ID Card</div>
               <button
                 type="button"
                 className={styles.retakeBtn}
@@ -251,84 +326,26 @@ export default function IdCardUploader({
             </div>
           </div>
 
-          <div className={styles.checksGrid}>
-            <div
-              className={`${styles.checkPill} ${
-                previewEval.checkUniversityMatched ? styles.checkPass : styles.checkWarn
-              }`}
-            >
-              <span className={styles.checkDot}>
-                {previewEval.checkUniversityMatched ? "✓" : "!"}
-              </span>
-              <div className={styles.checkTextWrap}>
-                <span className={styles.checkLabel}>University</span>
-                <span className={styles.checkValue}>
-                  {previewEval.checkUniversityMatched ? "Matched" : "Needs review"}
-                </span>
-              </div>
-            </div>
-
-            <div
-              className={`${styles.checkPill} ${
-                previewEval.checkNameMatched ? styles.checkPass : styles.checkWarn
-              }`}
-            >
-              <span className={styles.checkDot}>
-                {previewEval.checkNameMatched ? "✓" : "!"}
-              </span>
-              <div className={styles.checkTextWrap}>
-                <span className={styles.checkLabel}>First Name</span>
-                <span className={styles.checkValue}>
-                  {previewEval.extractedName || "Not clearly read"}
-                </span>
-              </div>
-            </div>
-
-            <div
-              className={`${styles.checkPill} ${
-                previewEval.checkBarcodeValid ? styles.checkPass : styles.checkWarn
-              }`}
-            >
-              <span className={styles.checkDot}>
-                {previewEval.checkBarcodeValid ? "✓" : "!"}
-              </span>
-              <div className={styles.checkTextWrap}>
-                <span className={styles.checkLabel}>Barcode Roll #</span>
-                <span className={styles.checkValue}>
-                  {previewEval.barcodeRollNumber
-                    ? previewEval.barcodeRollNumber
-                    : "Not scanned"}
-                </span>
-              </div>
-            </div>
-
-            <div
-              className={`${styles.checkPill} ${
-                previewEval.checkNotExpired ? styles.checkPass : styles.checkWarn
-              }`}
-            >
-              <span className={styles.checkDot}>
-                {previewEval.checkNotExpired ? "✓" : "!"}
-              </span>
-              <div className={styles.checkTextWrap}>
-                <span className={styles.checkLabel}>Valid Upto</span>
-                <span className={styles.checkValue}>
-                  {previewEval.extractedValidUpto || "Not read"}
-                </span>
-              </div>
-            </div>
-          </div>
-
           {previewEval.shouldAutoVerify ? (
             <div className={styles.bannerAuto}>
-              ✓ All automated checks passed! Submit to verify your campus instantly.
+              ✓ Automated scan verified your ID card. Click below to confirm.
             </div>
           ) : (
-            <div className={styles.bannerManual}>
-              Automatic scan couldn&apos;t confirm every detail (glare or angle can cause
-              this). You can retake a clearer photo for instant verification, or submit now
-              for quick manual review by our team.
-            </div>
+            <>
+              <div className={styles.bannerManual}>
+                Automated scan couldn&apos;t verify this ID card. You can retake a clearer
+                photo or submit it for review by our team.
+              </div>
+              <div className={styles.tipsBox}>
+                <div className={styles.tipsHeading}>Tips for a clearer scan</div>
+                <ul className={styles.tipsList}>
+                  <li>Hold your phone directly above the card at a perpendicular (90°) angle</li>
+                  <li>Avoid flash or overhead light glare on the plastic lamination</li>
+                  <li>Keep all four edges of the ID card flat, sharp, and fully in frame</li>
+                  <li>Photograph on a plain background in bright, even lighting</li>
+                </ul>
+              </div>
+            </>
           )}
 
           <div className={styles.submitRow}>
@@ -339,10 +356,10 @@ export default function IdCardUploader({
               disabled={uploading || disabled}
             >
               {uploading
-                ? "Submitting ID Card..."
+                ? "Submitting..."
                 : previewEval.shouldAutoVerify
-                ? "Verify Instantly ✓"
-                : "Submit for Admin Verification →"}
+                ? "Verify & Continue ✓"
+                : "Submit for Review →"}
             </button>
           </div>
         </div>
